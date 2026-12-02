@@ -183,7 +183,10 @@ impl StagedFolderReservation {
     pub fn publish(mut self) -> io::Result<PathBuf> {
         limits::publish_within_time(|| {
             leftovers::set_hidden(&self.staging_path, false);
-            OutputNaming::retry_while_busy(|| rename_no_replace(&self.staging_path, &self.path))?;
+            if let Err(error) = OutputNaming::retry_while_busy(|| rename_no_replace(&self.staging_path, &self.path)) {
+                leftovers::set_hidden(&self.staging_path, true);
+                return Err(error);
+            }
             self.published = true;
             Ok(self.path.clone())
         })
@@ -404,21 +407,27 @@ impl OutputNaming {
         }
     }
 
-    fn reserve_candidate(path: &Path) -> io::Result<Option<(OutputReservation, File)>> {
+    /// Sweeps stale leftovers beside `path`, then claims its name with an exclusive,
+    /// hidden claim file. `None` when `taken` finds the name in use or another
+    /// reservation already holds its claim.
+    fn claim_name(path: &Path, taken: fn(&Path) -> bool) -> io::Result<Option<PathBuf>> {
         Self::sweep_leftovers_beside(path);
-        if path.exists() {
+        if taken(path) {
             return Ok(None);
         }
         let claim_path = Self::claim_path(path);
-        let claim = match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => {
+        match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
+            Ok(_) => {
                 leftovers::set_hidden(&claim_path, true);
-                claim
+                Ok(Some(claim_path))
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        drop(claim);
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn reserve_candidate(path: &Path) -> io::Result<Option<(OutputReservation, File)>> {
+        let Some(claim_path) = Self::claim_name(path, Path::exists)? else { return Ok(None) };
         if path.exists() {
             let _ = std::fs::remove_file(&claim_path);
             return Ok(None);
@@ -444,19 +453,7 @@ impl OutputNaming {
     }
 
     fn reserve_folder_candidate(path: &Path) -> io::Result<Option<FolderReservation>> {
-        Self::sweep_leftovers_beside(path);
-        if path.exists() {
-            return Ok(None);
-        }
-        let claim_path = Self::claim_path(path);
-        match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => {
-                drop(claim);
-                leftovers::set_hidden(&claim_path, true);
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
-            Err(error) => return Err(error),
-        }
+        let Some(claim_path) = Self::claim_name(path, Path::exists)? else { return Ok(None) };
         let created = Self::retry_while_busy(|| std::fs::create_dir(path));
         let _ = std::fs::remove_file(&claim_path);
         match created {
@@ -471,20 +468,9 @@ impl OutputNaming {
     /// written in a hidden staging folder in the same directory (same volume, so
     /// publishing is one rename).
     fn reserve_staged_folder_candidate(path: &Path) -> io::Result<Option<StagedFolderReservation>> {
-        Self::sweep_leftovers_beside(path);
-        if std::fs::symlink_metadata(path).is_ok() {
-            return Ok(None);
-        }
-        let claim_path = Self::claim_path(path);
-        match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => {
-                drop(claim);
-                leftovers::set_hidden(&claim_path, true);
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
-            Err(error) => return Err(error),
-        }
-        if std::fs::symlink_metadata(path).is_ok() {
+        let anything_at = |path: &Path| std::fs::symlink_metadata(path).is_ok();
+        let Some(claim_path) = Self::claim_name(path, anything_at)? else { return Ok(None) };
+        if anything_at(path) {
             let _ = std::fs::remove_file(&claim_path);
             return Ok(None);
         }
@@ -913,6 +899,26 @@ mod tests {
         assert!(!is_hidden(&published));
         assert!(!is_hidden(&published.join("icon.png")));
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_staging_folder_that_fails_to_publish_stays_hidden() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (root, input) = folder_root("hidden-failed-publish");
+        let folder = OutputNaming::reserve_staged_folder(&input, &OutputLocation::AlongsideInput, "-icons").unwrap();
+        let staging = folder.path().to_path_buf();
+        std::fs::write(staging.join("icon.png"), b"png").unwrap();
+        // Opened without sharing, so the failed reservation cannot remove its staging folder.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(staging.join("icon.png")).unwrap();
+        std::fs::write(folder.destination_path(), b"theirs").unwrap();
+
+        folder.publish().expect_err("the name was taken meanwhile");
+
+        assert!(staging.exists());
+        assert!(is_hidden(&staging), "the staging folder is hidden again");
+        drop(held);
         std::fs::remove_dir_all(root).unwrap();
     }
 
