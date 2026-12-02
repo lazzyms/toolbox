@@ -34,3 +34,17 @@ _Avoid_: cloud service, model endpoint
 **Model baseline**:
 The pinned engine version, model file checksum, and fixture results that define an accepted model-dependent behavior.
 _Avoid_: latest model, approximate output
+
+## Outputs
+
+**Original**:
+A file the user selected as input to a tool; Toolbox never modifies it.
+_Avoid_: source, input file
+
+**Output**:
+A file Toolbox creates from one or more originals; it never replaces an existing file.
+_Avoid_: result, export
+
+**Output set**:
+Every output one original produces in a single run, sharing one name stem and delivered complete or not at all.
+_Avoid_: batch, outputs
