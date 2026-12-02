@@ -6,9 +6,12 @@ status: accepted
 
 An output never replaces an existing file, so Toolbox never writes to a final name
 directly. To save one file it claims the name with a hidden `.{name}.toolbox-reservation`
-file created exclusively, writes into a hidden temporary file in the same folder, and
+file created exclusively, writes into a dot-named temporary file in the same folder, and
 publishes with a hard link, which fails rather than replace anything; where the volume
-cannot make hard links it falls back to a rename that refuses to replace. A folder of
+cannot make hard links it falls back to a rename that refuses to replace. Where a volume
+has neither (FAT, exFAT, some network shares on macOS and Linux), publishing checks the
+name and then renames, so a file another program creates at that exact name in that
+instant could be replaced; the claim still keeps any two Toolbox outputs apart. A folder of
 outputs (such as an icon set or extracted images) is built in a hidden
 `.toolbox-staging-` folder beside the destination and published with that same
 refuse-to-replace rename. Intermediate files from helpers live in a private folder
@@ -23,8 +26,10 @@ keeps its text when images fail.
 
 Claim, temporary and staging items carry those fixed names so Toolbox can prove they
 are its own: before reserving in a folder it removes such items there older than
-24 hours, left by a crash, and marks them hidden on Windows, where a leading dot does
-not hide a file.
+24 hours, left by a crash. On Windows, where a leading dot does not hide a file, claim
+files and staging folders get the hidden attribute; temporary files stay visible,
+because helpers open them with a truncating create, which Windows refuses on a hidden
+file.
 
 ## Considered Options
 
