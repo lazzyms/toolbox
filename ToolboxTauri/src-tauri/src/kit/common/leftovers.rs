@@ -9,17 +9,17 @@ const RESWEEP_AFTER: Duration = Duration::from_secs(60 * 60);
 /// Sweeps the folder a reservation is about to claim in. A batch reserves many
 /// outputs in one folder, so each folder is swept at most once an hour; an item
 /// only becomes stale after a day, so that delays its removal by an hour at most.
+/// The lock is held while sweeping, so no parallel reservation claims in a folder
+/// before its stale claims are gone.
 pub(crate) fn sweep_before_reserving(directory: &Path) {
     static SWEPT: Mutex<Option<HashMap<PathBuf, Instant>>> = Mutex::new(None);
-    {
-        let mut swept = SWEPT.lock().unwrap_or_else(PoisonError::into_inner);
-        let swept = swept.get_or_insert_with(HashMap::new);
-        if swept.get(directory).is_some_and(|last| last.elapsed() < RESWEEP_AFTER) {
-            return;
-        }
-        swept.insert(directory.to_path_buf(), Instant::now());
+    let mut swept = SWEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    let swept = swept.get_or_insert_with(HashMap::new);
+    if swept.get(directory).is_some_and(|last| last.elapsed() < RESWEEP_AFTER) {
+        return;
     }
     sweep(directory, SystemTime::now());
+    swept.insert(directory.to_path_buf(), Instant::now());
 }
 
 /// Removes crash leftovers that Toolbox can prove are its own from `directory`:
