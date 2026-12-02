@@ -1,7 +1,7 @@
-# Toolbox Product Context
+# Toolbox Glossary
 
-This glossary defines the product terms used while specifying cross-platform
-Toolbox parity and release behavior.
+This glossary defines the product terms Toolbox uses for its releases, its local
+vision engine, and the outputs its tools save.
 
 ## Release
 

@@ -4458,6 +4458,70 @@ mod command_tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    fn sorted_names(folder: &Path) -> Vec<String> {
+        let mut names = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn split_pdf_removes_the_parts_it_published_when_a_later_part_fails_and_the_batch_continues() {
+        let _split = remaining::tests::SPLIT_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = crate::kit::lock_process_env();
+        let root = sandbox("split-pdf-rollback");
+        let failing = root.join("report.pdf"); make_pdf(&failing, 3);
+        let other = root.join("memo.pdf"); make_pdf(&other, 2);
+        let originals = [std::fs::read(&failing).unwrap(), std::fs::read(&other).unwrap()];
+        let out = location(&root, "split");
+        let OutputLocation::CustomFolder(folder) = &out else { unreachable!() };
+        let folder = folder.clone();
+        std::fs::write(folder.join("report-page-1.pdf"), b"earlier run").unwrap();
+        std::fs::write(folder.join("notes.txt"), b"unrelated").unwrap();
+        crate::kit::common::publish_faults::fail_publishing_to(folder.join("report-page-3.pdf"));
+
+        let outcomes = tauri::async_runtime::block_on(split_pdf(RunEvents::silent(), SplitPdfRequest { paths: vec![failing.clone(), other.clone()], mode: SplitMode::EveryN { pages: 1 }.into(), output_location: out }));
+
+        let error = outcomes[0].error().unwrap_or_else(|| panic!("the faulted split succeeded: {:?}", outcomes[0]));
+        assert!(error.message.contains("Could not publish split output"), "{}", error.message);
+        assert!(outcomes[0].output_paths().is_empty(), "the failed PDF reports no parts");
+        assert!(outcomes[1].error().is_none(), "{:?}", outcomes[1]);
+        assert_eq!(outcomes[1].output_paths(), [folder.join("memo-page-1.pdf"), folder.join("memo-page-2.pdf")]);
+        assert_eq!(sorted_names(&folder), ["memo-page-1.pdf", "memo-page-2.pdf", "notes.txt", "report-page-1.pdf"], "only the failed PDF's own parts are removed");
+        assert_eq!(std::fs::read(folder.join("report-page-1.pdf")).unwrap(), b"earlier run");
+        assert_eq!(std::fs::read(folder.join("notes.txt")).unwrap(), b"unrelated");
+        assert_eq!([std::fs::read(&failing).unwrap(), std::fs::read(&other).unwrap()], originals, "originals stay untouched");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn pdf_to_images_removes_the_pages_it_published_when_a_later_page_fails_and_the_batch_continues() {
+        let _split = remaining::tests::SPLIT_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = crate::kit::lock_process_env();
+        let root = sandbox("pdf-to-images-rollback");
+        let failing = root.join("report.pdf"); make_pdf(&failing, 3);
+        let other = root.join("memo.pdf"); make_pdf(&other, 2);
+        let originals = [std::fs::read(&failing).unwrap(), std::fs::read(&other).unwrap()];
+        let out = location(&root, "images");
+        let OutputLocation::CustomFolder(folder) = &out else { unreachable!() };
+        let folder = folder.clone();
+        std::fs::write(folder.join("report-page-01.png"), b"earlier run").unwrap();
+        std::fs::write(folder.join("notes.txt"), b"unrelated").unwrap();
+        crate::kit::common::publish_faults::fail_publishing_to(folder.join("report-page-03.png"));
+
+        let outcomes = tauri::async_runtime::block_on(pdf_to_images(RunEvents::silent(), PdfToImagesRequest { paths: vec![failing.clone(), other.clone()], dpi: 72, format: "png".into(), page_range: None, pages: None, picks: Vec::new(), output_location: out }));
+
+        let error = outcomes[0].error().unwrap_or_else(|| panic!("the faulted conversion succeeded: {:?}", outcomes[0]));
+        assert!(error.message.contains("Could not publish rendered PDF image"), "{}", error.message);
+        assert!(outcomes[0].output_paths().is_empty(), "the failed PDF reports no pages");
+        assert!(outcomes[1].error().is_none(), "{:?}", outcomes[1]);
+        assert_eq!(outcomes[1].output_paths(), [folder.join("memo-page-01.png"), folder.join("memo-page-02.png")]);
+        assert_eq!(sorted_names(&folder), ["memo-page-01.png", "memo-page-02.png", "notes.txt", "report-page-01.png"], "only the failed PDF's own pages are removed");
+        assert_eq!(std::fs::read(folder.join("report-page-01.png")).unwrap(), b"earlier run");
+        assert_eq!(std::fs::read(folder.join("notes.txt")).unwrap(), b"unrelated");
+        assert_eq!([std::fs::read(&failing).unwrap(), std::fs::read(&other).unwrap()], originals, "originals stay untouched");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn pdf_to_images_clamps_one_range_to_each_pdf_and_skips_empty_ones() {
         let _split = remaining::tests::SPLIT_TEST_LOCK.lock().unwrap();
@@ -6150,12 +6214,19 @@ mod command_tests {
         let originals = [std::fs::read(&red).unwrap(), std::fs::read(&blue).unwrap()];
         let folder = root.join("out");
         let outcomes = convert_batch(&[red.clone(), blue.clone()], "jpg", location(&root, "out"));
-        assert_eq!(outcomes.iter().map(|outcome| outcome.output_paths().to_vec()).collect::<Vec<_>>(), [vec![folder.join("a-converted.jpg")], vec![folder.join("a-converted-1.jpg")]]);
-        for (output, expected) in [("a-converted.jpg", [230, 20, 20]), ("a-converted-1.jpg", [20, 20, 230])] {
-            let bytes = std::fs::read(folder.join(output)).unwrap();
+        // The two inputs convert in parallel, so either may get the plain name.
+        let outputs = outcomes.iter().map(|outcome| match outcome.output_paths() {
+            [output] => output.clone(),
+            paths => panic!("expected one output, got {paths:?}"),
+        }).collect::<Vec<_>>();
+        let names = outputs.iter().map(|path| path.file_name().unwrap().to_string_lossy().into_owned()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(names, ["a-converted-1.jpg", "a-converted.jpg"].map(String::from).into(), "two distinct outputs");
+        for (output, expected) in outputs.iter().zip([[230, 20, 20], [20, 20, 230]]) {
+            assert_eq!(output.parent(), Some(folder.as_path()));
+            let bytes = std::fs::read(output).unwrap();
             assert_eq!(decoded_as(&bytes, "jpg"), (32, 24));
             let centre = image::load_from_memory(&bytes).unwrap().to_rgb8().get_pixel(16, 12).0;
-            assert!(centre.iter().zip(expected).all(|(got, want)| got.abs_diff(want) <= 12), "{output} holds {expected:?}, found {centre:?}");
+            assert!(centre.iter().zip(expected).all(|(got, want)| got.abs_diff(want) <= 12), "{} holds {expected:?}, found {centre:?}", output.display());
         }
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "both conversions are kept");
         assert_eq!([std::fs::read(&red).unwrap(), std::fs::read(&blue).unwrap()], originals, "originals stay untouched");

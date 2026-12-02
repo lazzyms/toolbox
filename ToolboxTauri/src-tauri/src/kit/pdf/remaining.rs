@@ -702,25 +702,26 @@ fn render_selected_pages(renderer: &PathBuf, input: &PathBuf, prefix: &Path, dpi
 }
 
 fn materialize_rendered_images(input: &Path, location: &OutputLocation, generated: &[(u32, PathBuf)], format: OutputFormat, page_digits: usize) -> JobOutcome {
+    let failed = |error: String| JobOutcome::failure(input.to_path_buf(), ToolError::processing(error));
     let mut set = OutputSet::new();
     let mut renamed = Vec::new();
     let stem = input.file_stem().map(|value| value.to_string_lossy().into_owned()).unwrap_or_default();
     for (page, source) in generated {
         let bytes = match encode_rendered_page(source, format) {
             Ok(bytes) => bytes,
-            Err(error) => return JobOutcome::failure(input.to_path_buf(), ToolError::processing(error)),
+            Err(error) => return failed(error),
         };
         let suffix = format!("-page-{page:0page_digits$}");
         let reservation = match OutputNaming::reserve_destination(input, location, &suffix, format.extension()) {
             Ok(reservation) => reservation,
-            Err(error) => return JobOutcome::failure(input.to_path_buf(), ToolError::processing(format!("Could not reserve PDF image output: {error}"))),
+            Err(error) => return failed(format!("Could not reserve PDF image output: {error}")),
         };
         if let Err(error) = fs::write(reservation.path(), bytes) {
-            return JobOutcome::failure(input.to_path_buf(), ToolError::processing(format!("Could not write rendered PDF image: {error}")));
+            return failed(format!("Could not write rendered PDF image: {error}"));
         }
         let destination = match set.publish(reservation) {
             Ok(path) => path,
-            Err(error) => return JobOutcome::failure(input.to_path_buf(), ToolError::processing(format!("Could not publish rendered PDF image: {error}"))),
+            Err(error) => return failed(format!("Could not publish rendered PDF image: {error}")),
         };
         let chosen_name = format!("{stem}{suffix}.{}", format.extension());
         let final_name = destination.file_name().map(|value| value.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1130,7 +1131,7 @@ fn write_images(document: &Document, input: &Path, location: &OutputLocation, ca
         let fail = |message: String, warnings: Vec<OutcomeWarning>| ImageFailure { message, warnings };
         let folder = match &mut folder {
             Some(folder) => folder,
-            None => match reserve_images_folder(input, location) {
+            None => match OutputNaming::reserve_staged_folder(input, location, "-images") {
                 Ok(reserved) => folder.insert(reserved),
                 Err(error) => return Err(fail(format!("Could not create the images folder: {error}"), run.warnings)),
             },
@@ -1145,15 +1146,10 @@ fn write_images(document: &Document, input: &Path, location: &OutputLocation, ca
         let message = if run.undecodable == 1 { "The image couldn't be decoded, so nothing was saved.".to_string() } else { format!("None of the {} could be decoded, so nothing was saved.", image_count(run.undecodable)) };
         return Err(ImageFailure { message, warnings: run.warnings });
     };
-    match publish_extracted_images(folder, written) {
-        Ok(saved) => Ok(ImageRun { saved: Some(saved), ..run }),
-        Err(message) => Err(ImageFailure { message, warnings: run.warnings }),
+    match folder.publish() {
+        Ok(folder) => Ok(ImageRun { saved: Some(SavedImages { folder, count: written }), ..run }),
+        Err(error) => Err(ImageFailure { message: format!("Could not publish extracted images: {error}"), warnings: run.warnings }),
     }
-}
-
-/// Reserves the "{stem}-images" folder, built out of sight beside the destination until it is published whole.
-fn reserve_images_folder(input: &Path, location: &OutputLocation) -> std::io::Result<StagedFolderReservation> {
-    OutputNaming::reserve_staged_folder(input, location, "-images")
 }
 
 fn write_extracted_image(folder: &StagedFolderReservation, name: &str, bytes: &[u8]) -> std::io::Result<()> {
@@ -1204,14 +1200,6 @@ fn grouped(value: u64) -> String {
         grouped.push(digit);
     }
     grouped
-}
-
-/// Publishes the folder of `count` written images whole, or nothing.
-fn publish_extracted_images(folder: StagedFolderReservation, count: usize) -> Result<SavedImages, String> {
-    match folder.publish() {
-        Ok(folder) => Ok(SavedImages { folder, count }),
-        Err(error) => Err(format!("Could not publish extracted images: {error}")),
-    }
 }
 
 fn selected_pdf_pages(document: &Document, requested: Option<&Vec<usize>>) -> Result<Vec<u32>, String> {
@@ -2838,15 +2826,14 @@ pub(crate) mod tests {
         fs::write(&input,b"source").unwrap();
         let images=temp.join("source-images");
 
-        let folder=reserve_images_folder(&input,&OutputLocation::AlongsideInput).unwrap();
+        let folder=OutputNaming::reserve_staged_folder(&input,&OutputLocation::AlongsideInput,"-images").unwrap();
         write_extracted_image(&folder,"page-1-image-1.jpg",b"first extracted image").unwrap();
         write_extracted_image(&folder,"page-2-image-1.png",b"second extracted image").unwrap();
 
         assert!(!images.exists(),"the folder is not in the destination before publish");
-        let saved=publish_extracted_images(folder,2).unwrap();
+        let published=folder.publish().unwrap();
 
-        assert_eq!(saved.folder,images);
-        assert_eq!(saved.count,2);
+        assert_eq!(published,images);
         assert_eq!(sorted_names(&images),vec!["page-1-image-1.jpg","page-2-image-1.png"]);
         assert_eq!(fs::read(images.join("page-1-image-1.jpg")).unwrap(),b"first extracted image");
         assert_eq!(sorted_names(&temp),vec!["source-images","source.pdf"],"nothing else is left beside the input");
@@ -2860,14 +2847,13 @@ pub(crate) mod tests {
         fs::write(&input,b"source").unwrap();
         let images=temp.join("source-images");
 
-        let folder=reserve_images_folder(&input,&OutputLocation::AlongsideInput).unwrap();
+        let folder=OutputNaming::reserve_staged_folder(&input,&OutputLocation::AlongsideInput,"-images").unwrap();
         write_extracted_image(&folder,"page-1-image-1.jpg",b"extracted image").unwrap();
         fs::create_dir(&images).unwrap();
         fs::write(images.join("mine.txt"),b"someone else's folder").unwrap();
 
-        let message=publish_extracted_images(folder,1).unwrap_err();
+        folder.publish().unwrap_err();
 
-        assert!(message.starts_with("Could not publish extracted images: "),"{message}");
         assert_eq!(sorted_names(&images),vec!["mine.txt"],"the other folder is left as it was");
         assert_eq!(sorted_names(&temp),vec!["source-images","source.pdf"],"no staging folder or claim is left behind");
         fs::remove_dir_all(temp).unwrap();
@@ -2879,7 +2865,7 @@ pub(crate) mod tests {
         let input=temp.join("source.pdf");
         fs::write(&input,b"source").unwrap();
 
-        let folder=reserve_images_folder(&input,&OutputLocation::AlongsideInput).unwrap();
+        let folder=OutputNaming::reserve_staged_folder(&input,&OutputLocation::AlongsideInput,"-images").unwrap();
         write_extracted_image(&folder,"page-1-image-1.jpg",b"extracted image").unwrap();
         drop(folder);
 

@@ -1,25 +1,44 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 const RESWEEP_AFTER: Duration = Duration::from_secs(60 * 60);
 
+/// When each folder was last swept, behind a lock of its own.
+type Registry = Mutex<Option<HashMap<PathBuf, Arc<Mutex<Option<Instant>>>>>>;
+
 /// Sweeps the folder a reservation is about to claim in. A batch reserves many
 /// outputs in one folder, so each folder is swept at most once an hour; an item
 /// only becomes stale after a day, so that delays its removal by an hour at most.
-/// The lock is held while sweeping, so no parallel reservation claims in a folder
-/// before its stale claims are gone.
 pub(crate) fn sweep_before_reserving(directory: &Path) {
-    static SWEPT: Mutex<Option<HashMap<PathBuf, Instant>>> = Mutex::new(None);
-    let mut swept = SWEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    let swept = swept.get_or_insert_with(HashMap::new);
-    if swept.get(directory).is_some_and(|last| last.elapsed() < RESWEEP_AFTER) {
+    static SWEPT: Registry = Mutex::new(None);
+    sweep_once(&SWEPT, directory, Instant::now(), || sweep(directory, SystemTime::now()));
+}
+
+/// Runs `sweep` for `directory` unless it ran there within the hour. The folder's
+/// own lock is held while sweeping, so no parallel reservation claims in that
+/// folder before its stale claims are gone, while the shared lock is held only to
+/// find the folder, so sweeps elsewhere do not wait. Adding a folder drops the
+/// records of folders swept more than an hour ago that nothing is using.
+fn sweep_once(registry: &Registry, directory: &Path, now: Instant, sweep: impl FnOnce()) {
+    let fresh = |last: &Option<Instant>| last.is_some_and(|last| now.saturating_duration_since(last) < RESWEEP_AFTER);
+    let folder = {
+        let mut folders = registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let folders = folders.get_or_insert_with(HashMap::new);
+        if !folders.contains_key(directory) {
+            folders.retain(|_, folder| Arc::strong_count(folder) > 1 || folder.try_lock().is_ok_and(|last| fresh(&last)));
+            folders.insert(directory.to_path_buf(), Arc::default());
+        }
+        Arc::clone(&folders[directory])
+    };
+    let mut last = folder.lock().unwrap_or_else(PoisonError::into_inner);
+    if fresh(&last) {
         return;
     }
-    sweep(directory, SystemTime::now());
-    swept.insert(directory.to_path_buf(), Instant::now());
+    sweep();
+    *last = Some(now);
 }
 
 /// Removes crash leftovers that Toolbox can prove are its own from `directory`:
@@ -114,6 +133,80 @@ mod tests {
 
     fn entry_names(directory: &Path) -> std::collections::BTreeSet<String> {
         std::fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect()
+    }
+
+    fn registry() -> Registry {
+        Mutex::new(None)
+    }
+
+    #[test]
+    fn a_reservation_waits_for_its_folders_sweep_and_the_folder_is_swept_once() {
+        let registry = std::sync::Arc::new(registry());
+        let events = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let (started_sender, started) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let now = Instant::now();
+        let sweeper = {
+            let (registry, events) = (registry.clone(), events.clone());
+            std::thread::spawn(move || sweep_once(&registry, Path::new("/batch"), now, || {
+                started_sender.send(()).unwrap();
+                released.recv().unwrap();
+                events.lock().unwrap().push("swept");
+            }))
+        };
+        started.recv().unwrap();
+        let waiter = {
+            let (registry, events) = (registry.clone(), events.clone());
+            std::thread::spawn(move || {
+                sweep_once(&registry, Path::new("/batch"), now, || events.lock().unwrap().push("swept again"));
+                events.lock().unwrap().push("claimed");
+            })
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(events.lock().unwrap().is_empty(), "a reservation in the folder claimed before its sweep finished");
+        release.send(()).unwrap();
+        sweeper.join().unwrap();
+        waiter.join().unwrap();
+        assert_eq!(*events.lock().unwrap(), ["swept", "claimed"]);
+    }
+
+    #[test]
+    fn a_sweep_in_one_folder_does_not_hold_up_reservations_in_another() {
+        let registry = std::sync::Arc::new(registry());
+        let (started_sender, started) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let now = Instant::now();
+        let sweeper = {
+            let registry = registry.clone();
+            std::thread::spawn(move || sweep_once(&registry, Path::new("/slow"), now, || {
+                started_sender.send(()).unwrap();
+                released.recv().unwrap();
+            }))
+        };
+        started.recv().unwrap();
+        let mut swept_other = false;
+        sweep_once(&registry, Path::new("/other"), now, || swept_other = true);
+        assert!(swept_other);
+        release.send(()).unwrap();
+        sweeper.join().unwrap();
+    }
+
+    #[test]
+    fn folders_are_swept_again_after_an_hour_and_older_records_are_dropped() {
+        let registry = registry();
+        let start = Instant::now();
+        let mut sweeps = 0;
+        for folder in ["/a", "/b", "/a"] {
+            sweep_once(&registry, Path::new(folder), start, || sweeps += 1);
+        }
+        assert_eq!(sweeps, 2, "a folder is swept once within the hour");
+
+        let later = start + RESWEEP_AFTER + Duration::from_secs(1);
+        sweep_once(&registry, Path::new("/a"), later, || sweeps += 1);
+        assert_eq!(sweeps, 3, "a folder is swept again after an hour");
+        sweep_once(&registry, Path::new("/c"), later, || sweeps += 1);
+        let recorded = registry.lock().unwrap().as_ref().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(recorded, [PathBuf::from("/a"), PathBuf::from("/c")].into(), "the stale record of /b is dropped");
     }
 
     #[test]
