@@ -1084,7 +1084,8 @@ mod tests {
         let input = root.join("slow.pdf");
         std::fs::write(&input, b"%PDF-1.7\n").unwrap();
         let (ended_sender, ended) = mpsc::channel();
-        let limits = ToolLimits { max_duration: Duration::from_millis(100), ..small() };
+        let (release, released) = mpsc::channel::<()>();
+        let limits = ToolLimits { max_duration: Duration::from_secs(2), ..small() };
         let outcome = limits.run_each(input.clone(), &CancelFlag::default(), move |input| {
             let mut set = OutputSet::new();
             let part = |suffix: &str| {
@@ -1093,13 +1094,14 @@ mod tests {
                 reservation
             };
             set.publish(part("-part-1")).unwrap();
-            std::thread::sleep(Duration::from_millis(400));
+            let _ = released.recv();
             let late = set.publish(part("-part-2"));
             drop(set);
             let _ = ended_sender.send(late.is_err());
             JobOutcome::failure(input, ToolError::processing("a later part failed"))
         });
 
+        release.send(()).unwrap();
         assert_eq!(outcome.output_paths(), [root.join("slow-part-1.pdf")]);
         assert_eq!(outcome.error().unwrap().kind, ErrorKind::LimitExceeded { limit: LimitKind::Time });
         assert!(ended.recv().unwrap(), "the part after the limit is refused");
