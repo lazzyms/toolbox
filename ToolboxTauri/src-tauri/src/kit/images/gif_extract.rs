@@ -59,7 +59,7 @@ pub fn extract(request: &GifExtractRequest, input: PathBuf) -> JobOutcome {
     let mut set = OutputSet::new();
     for slot in frame_slots.into_iter().chain(std::iter::once(timings_slot)) {
         if let Err(error) = set.publish(slot) {
-            return JobOutcome::failure(input, ToolError::processing(format!("Could not save the GIF's frames: {error} {NOTHING_SAVED}")));
+            return JobOutcome::failure(input, ToolError::processing(format!("Could not save the GIF's frames: {error}. {NOTHING_SAVED}")));
         }
     }
     let outputs = set.finish();
@@ -332,7 +332,7 @@ mod tests {
         let outcomes = BatchRunner::run(&RunEvents::silent(), "extract_gif_frames", request.paths.clone(), &request.output_location, &request, super::super::tools::gif_extract);
 
         let by_input = |path: &Path| outcomes.iter().find(|outcome| outcome.input_path == path).unwrap();
-        assert!(by_input(&wave).error().is_some(), "{outcomes:?}");
+        assert_eq!(by_input(&wave).error().map(|error| error.message.as_str()), Some("Could not save the GIF's frames: a forced publish failure. No frames were saved for this GIF."));
         assert!(by_input(&wave).output_paths().is_empty(), "the failed GIF reports no frames");
         assert!(by_input(&spin).error().is_none(), "{outcomes:?}");
         assert_eq!(folder.names(), ["notes.txt", "spin-frame-001.png", "spin-frame-002.png", "spin-timings.json", "spin.gif", "wave.gif"], "the failed GIF leaves no frames or temporary files");
