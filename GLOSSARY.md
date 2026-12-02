@@ -46,5 +46,5 @@ A file Toolbox creates from one or more originals; it never replaces an existing
 _Avoid_: result, export
 
 **Output set**:
-Every output one original produces in a single run, sharing one name stem and delivered complete or not at all.
+Every output one original produces in a single run.
 _Avoid_: batch, outputs
