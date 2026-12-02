@@ -1,4 +1,5 @@
 pub mod batch_runner;
+pub(crate) mod leftovers;
 pub mod limits;
 pub mod watermark;
 #[cfg(all(test, unix))]
@@ -181,6 +182,7 @@ impl StagedFolderReservation {
 
     pub fn publish(mut self) -> io::Result<PathBuf> {
         limits::publish_within_time(|| {
+            leftovers::set_hidden(&self.staging_path, false);
             OutputNaming::retry_while_busy(|| rename_no_replace(&self.staging_path, &self.path))?;
             self.published = true;
             Ok(self.path.clone())
@@ -403,12 +405,16 @@ impl OutputNaming {
     }
 
     fn reserve_candidate(path: &Path) -> io::Result<Option<(OutputReservation, File)>> {
+        Self::sweep_leftovers_beside(path);
         if path.exists() {
             return Ok(None);
         }
         let claim_path = Self::claim_path(path);
         let claim = match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => claim,
+            Ok(claim) => {
+                leftovers::set_hidden(&claim_path, true);
+                claim
+            }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
             Err(error) => return Err(error),
         };
@@ -438,12 +444,16 @@ impl OutputNaming {
     }
 
     fn reserve_folder_candidate(path: &Path) -> io::Result<Option<FolderReservation>> {
+        Self::sweep_leftovers_beside(path);
         if path.exists() {
             return Ok(None);
         }
         let claim_path = Self::claim_path(path);
         match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => drop(claim),
+            Ok(claim) => {
+                drop(claim);
+                leftovers::set_hidden(&claim_path, true);
+            }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
             Err(error) => return Err(error),
         }
@@ -461,12 +471,16 @@ impl OutputNaming {
     /// written in a hidden staging folder in the same directory (same volume, so
     /// publishing is one rename).
     fn reserve_staged_folder_candidate(path: &Path) -> io::Result<Option<StagedFolderReservation>> {
+        Self::sweep_leftovers_beside(path);
         if std::fs::symlink_metadata(path).is_ok() {
             return Ok(None);
         }
         let claim_path = Self::claim_path(path);
         match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => drop(claim),
+            Ok(claim) => {
+                drop(claim);
+                leftovers::set_hidden(&claim_path, true);
+            }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
             Err(error) => return Err(error),
         }
@@ -494,7 +508,10 @@ impl OutputNaming {
         for attempt in 0..100 {
             let staging_path = path.with_file_name(format!(".{name}.toolbox-staging-{timestamp}-{attempt}"));
             match Self::retry_while_busy(|| std::fs::create_dir(&staging_path)) {
-                Ok(()) => return Ok(staging_path),
+                Ok(()) => {
+                    leftovers::set_hidden(&staging_path, true);
+                    return Ok(staging_path);
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
@@ -518,6 +535,12 @@ impl OutputNaming {
             }
         }
         result
+    }
+
+    fn sweep_leftovers_beside(path: &Path) {
+        if let Some(directory) = path.parent() {
+            leftovers::sweep_before_reserving(directory);
+        }
     }
 
     fn claim_path(path: &Path) -> PathBuf {
@@ -808,6 +831,110 @@ mod tests {
         assert!(!path.exists());
         assert!(!OutputNaming::claim_path(&path).exists());
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn age_by_days(path: &Path, days: u64) {
+        let then = SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60);
+        File::options().write(true).open(path).unwrap().set_modified(then).unwrap();
+    }
+
+    #[test]
+    fn a_name_held_by_a_crashed_runs_stale_claim_is_used_again() {
+        let (root, input) = folder_root("stale-claim");
+        let stale = root.join(".scan-out.pdf.toolbox-reservation");
+        std::fs::write(&stale, b"").unwrap();
+        age_by_days(&stale, 2);
+        let fresh = root.join(".scan-out-1.pdf.toolbox-reservation");
+        std::fs::write(&fresh, b"").unwrap();
+
+        let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, "-out", "pdf").unwrap();
+        assert_eq!(reservation.destination_path(), root.join("scan-out.pdf"));
+        std::fs::write(reservation.path(), b"output").unwrap();
+        assert_eq!(reservation.publish().unwrap(), root.join("scan-out.pdf"));
+
+        assert!(fresh.exists(), "a claim younger than a day may be another window's work");
+        assert_eq!(entry_names(&root), names(&["scan.pdf", "scan-out.pdf", ".scan-out-1.pdf.toolbox-reservation"]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_leftovers_are_swept_before_folder_and_named_reservations() {
+        let (root, input) = folder_root("stale-staging");
+        std::fs::create_dir(root.join(".scan-icons.toolbox-staging-1-0")).unwrap();
+        std::fs::write(root.join(".scan-icons.toolbox-staging-1-0/icon.png"), b"half").unwrap();
+        let stale_staging_file = root.join(".scan-icons.toolbox-staging-1-0/icon.png");
+        age_by_days(&stale_staging_file, 3);
+        File::open(root.join(".scan-icons.toolbox-staging-1-0")).unwrap().set_modified(SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60)).unwrap();
+        let stale_claim = root.join(".scan-icons.toolbox-reservation");
+        std::fs::write(&stale_claim, b"").unwrap();
+        age_by_days(&stale_claim, 3);
+
+        let folder = OutputNaming::reserve_staged_folder(&input, &OutputLocation::AlongsideInput, "-icons").unwrap();
+        assert_eq!(folder.destination_path(), root.join("scan-icons"));
+        assert!(!root.join(".scan-icons.toolbox-staging-1-0").exists());
+        drop(folder);
+
+        let named_root = root.join("frames");
+        std::fs::create_dir(&named_root).unwrap();
+        let stale_temp = named_root.join(".frame-1.toolbox-tmp-1-0.png");
+        std::fs::write(&stale_temp, b"half").unwrap();
+        age_by_days(&stale_temp, 3);
+        let named = OutputNaming::reserve_named_candidate(&named_root.join("frame-1.png")).unwrap().unwrap();
+        assert!(!stale_temp.exists());
+        drop(named);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    fn is_hidden(path: &Path) -> bool {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 2;
+        std::fs::symlink_metadata(path).unwrap().file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn claims_and_staging_folders_are_hidden_on_windows_and_published_outputs_are_not() {
+        let (root, input) = folder_root("hidden");
+        let file = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, "-out", "pdf").unwrap();
+        assert!(is_hidden(&OutputNaming::claim_path(file.destination_path())));
+        std::fs::write(file.path(), b"output").unwrap();
+        let published = file.publish().unwrap();
+        assert!(!is_hidden(&published));
+
+        let folder = OutputNaming::reserve_staged_folder(&input, &OutputLocation::AlongsideInput, "-icons").unwrap();
+        assert!(is_hidden(folder.path()));
+        assert!(is_hidden(&OutputNaming::claim_path(folder.destination_path())));
+        std::fs::write(folder.path().join("icon.png"), b"png").unwrap();
+        let published = folder.publish().unwrap();
+        assert!(!is_hidden(&published));
+        assert!(!is_hidden(&published.join("icon.png")));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leftover_that_cannot_be_removed_does_not_fail_the_reservation() {
+        use std::os::unix::fs::PermissionsExt;
+        let (root, input) = folder_root("stuck-leftover");
+        let staging = root.join(".scan-icons.toolbox-staging-1-0");
+        let locked = staging.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("icon.png"), b"half").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        File::open(&staging).unwrap().set_modified(SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60)).unwrap();
+
+        let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, "-out", "pdf");
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let reservation = reservation.unwrap();
+        assert!(locked.join("icon.png").exists(), "the stuck item stays and is retried on a later sweep");
+        std::fs::write(reservation.path(), b"output").unwrap();
+        assert_eq!(reservation.publish().unwrap(), root.join("scan-out.pdf"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
