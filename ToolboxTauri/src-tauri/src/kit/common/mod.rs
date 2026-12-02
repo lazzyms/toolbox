@@ -68,6 +68,72 @@ impl Drop for OutputReservation {
     }
 }
 
+/// The outputs one original has published so far in a run, so its output set is
+/// complete or absent. `finish` keeps them; dropping the set unfinished (any early
+/// return on an error) removes exactly the files its own `publish` calls made,
+/// never anything else in the folder. A job stopped by its time limit or a
+/// cancel keeps what it saved, because the runner has already reported it.
+pub struct OutputSet {
+    published: Vec<PathBuf>,
+    finished: bool,
+}
+
+impl OutputSet {
+    pub fn new() -> Self {
+        Self { published: Vec::new(), finished: false }
+    }
+
+    pub fn publish(&mut self, reservation: OutputReservation) -> io::Result<PathBuf> {
+        #[cfg(test)]
+        if publish_faults::take(reservation.destination_path()) {
+            return Err(io::Error::other("a forced publish failure"));
+        }
+        let path = reservation.publish()?;
+        self.published.push(path.clone());
+        Ok(path)
+    }
+
+    pub fn finish(mut self) -> Vec<PathBuf> {
+        self.finished = true;
+        std::mem::take(&mut self.published)
+    }
+}
+
+/// Lets a test make the publish of one exact destination fail, from any thread, so a
+/// later part of an output set can fail where no real error can be arranged.
+#[cfg(test)]
+pub(crate) mod publish_faults {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    static FAILING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub(crate) fn fail_publishing_to(destination: PathBuf) {
+        FAILING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(destination);
+    }
+
+    pub(super) fn take(destination: &Path) -> bool {
+        let mut failing = FAILING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = failing.len();
+        failing.retain(|path| path != destination);
+        failing.len() != before
+    }
+}
+
+impl Default for OutputSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for OutputSet {
+    fn drop(&mut self) {
+        if !self.finished {
+            limits::withdraw_published(&self.published);
+        }
+    }
+}
+
 pub struct FolderReservation {
     path: PathBuf,
     published: bool,
@@ -1012,6 +1078,46 @@ mod tests {
             .unwrap()
             .all(|entry| !entry.unwrap().file_name().to_string_lossy().ends_with(".toolbox-reservation")));
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn publish_part(set: &mut OutputSet, input: &Path, suffix: &str, bytes: &[u8]) -> PathBuf {
+        let reservation = OutputNaming::reserve_destination(input, &OutputLocation::AlongsideInput, suffix, "pdf").unwrap();
+        std::fs::write(reservation.path(), bytes).unwrap();
+        set.publish(reservation).unwrap()
+    }
+
+    #[test]
+    fn an_unfinished_output_set_removes_only_the_outputs_it_published() {
+        let (root, input) = folder_root("set_rollback");
+        std::fs::write(root.join("notes.txt"), b"unrelated").unwrap();
+        std::fs::write(root.join("scan-page-1.pdf"), b"earlier run").unwrap();
+
+        let mut set = OutputSet::new();
+        let first = publish_part(&mut set, &input, "-page-1", b"part one");
+        let second = publish_part(&mut set, &input, "-page-2", b"part two");
+        assert_eq!((first.clone(), second.clone()), (root.join("scan-page-1-1.pdf"), root.join("scan-page-2.pdf")));
+        drop(set);
+
+        assert_eq!(entry_names(&root), names(&["notes.txt", "scan-page-1.pdf", "scan.pdf"]), "only this run's outputs are removed and nothing hidden is left");
+        assert_eq!(std::fs::read(root.join("notes.txt")).unwrap(), b"unrelated");
+        assert_eq!(std::fs::read(root.join("scan-page-1.pdf")).unwrap(), b"earlier run");
+        assert_eq!(std::fs::read(&input).unwrap(), b"source");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_finished_output_set_keeps_every_output() {
+        let (root, input) = folder_root("set_finished");
+
+        let mut set = OutputSet::new();
+        publish_part(&mut set, &input, "-page-1", b"part one");
+        publish_part(&mut set, &input, "-page-2", b"part two");
+        let outputs = set.finish();
+
+        assert_eq!(outputs, vec![root.join("scan-page-1.pdf"), root.join("scan-page-2.pdf")]);
+        assert_eq!(std::fs::read(&outputs[1]).unwrap(), b"part two");
+        assert_eq!(entry_names(&root), names(&["scan-page-1.pdf", "scan-page-2.pdf", "scan.pdf"]));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
