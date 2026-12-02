@@ -32,8 +32,34 @@ impl OutputReservation {
     }
 
     pub fn publish(self) -> io::Result<PathBuf> {
-        limits::publish_within_time(|| std::fs::hard_link(&self.temporary_path, &self.path).map(|()| self.path.clone()))
+        self.publish_linking(|from, to| std::fs::hard_link(from, to))
     }
+
+    fn publish_linking(self, link: impl FnOnce(&Path, &Path) -> io::Result<()>) -> io::Result<PathBuf> {
+        limits::publish_within_time(|| {
+            match link(&self.temporary_path, &self.path) {
+                Err(error) if hard_links_unsupported(&error) => {
+                    OutputNaming::retry_while_busy(|| rename_no_replace(&self.temporary_path, &self.path))?
+                }
+                linked => linked?,
+            }
+            Ok(self.path.clone())
+        })
+    }
+}
+
+/// FAT and exFAT volumes and some network shares cannot make hard links. That
+/// reports ENOTSUP on macOS, EPERM on Linux, and ERROR_INVALID_FUNCTION or
+/// ERROR_NOT_SUPPORTED on Windows.
+fn hard_links_unsupported(error: &io::Error) -> bool {
+    let codes: &[i32] = if cfg!(target_os = "macos") {
+        &[45]
+    } else if cfg!(windows) {
+        &[1, 50]
+    } else {
+        &[1]
+    };
+    error.raw_os_error().is_some_and(|code| codes.contains(&code))
 }
 
 impl Drop for OutputReservation {
@@ -146,10 +172,11 @@ fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     unsupported_exclusive_rename_fallback(io::Error::last_os_error(), from, to)
 }
 
-/// A volume that cannot do an exclusive rename (some network and FUSE file
-/// systems) still gets a plain rename, which on POSIX refuses a file or a
-/// non-empty folder at `to`; only an empty folder created in the instant between
-/// the check and the rename could be replaced there.
+/// A volume that cannot do an exclusive rename (FAT, exFAT, some network and
+/// FUSE file systems) still gets a check, then a plain rename. Moving a folder
+/// that way refuses a file or a non-empty folder at `to`, but moving a file
+/// replaces a file, so something another program creates at `to` in the instant
+/// between the check and the rename could be replaced there.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn unsupported_exclusive_rename_fallback(error: io::Error, from: &Path, to: &Path) -> io::Result<()> {
     const ENOSYS: i32 = if cfg!(target_os = "macos") { 78 } else { 38 };
@@ -567,6 +594,72 @@ mod tests {
 
         assert_eq!(reservation.publish().unwrap(), destination);
         assert_eq!(std::fs::read(&destination).unwrap(), b"operation bytes");
+        assert!(!temporary.exists());
+        assert!(!claim.exists());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn hard_links_unsupported_error() -> io::Error {
+        // What creating a hard link on FAT or exFAT reports: ENOTSUP on macOS
+        // (measured), EPERM on Linux, ERROR_INVALID_FUNCTION on Windows.
+        let code = if cfg!(target_os = "macos") { 45 } else { 1 };
+        io::Error::from_raw_os_error(code)
+    }
+
+    fn reservation_in(name: &str) -> (PathBuf, OutputReservation) {
+        let root = std::env::temp_dir().join(format!("toolbox_output_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let input = root.join("source.txt");
+        std::fs::write(&input, b"source").unwrap();
+        let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::CustomFolder(root.clone()), "-copy", "txt").unwrap();
+        std::fs::write(reservation.path(), b"operation bytes").unwrap();
+        (root, reservation)
+    }
+
+    #[test]
+    fn publication_moves_the_output_into_place_where_hard_links_are_unsupported() {
+        let (root, reservation) = reservation_in("no_hard_links");
+        let destination = reservation.destination_path().to_path_buf();
+        let temporary = reservation.path().to_path_buf();
+        let claim = OutputNaming::claim_path(&destination);
+
+        assert_eq!(reservation.publish_linking(|_, _| Err(hard_links_unsupported_error())).unwrap(), destination);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"operation bytes");
+        assert!(!temporary.exists());
+        assert!(!claim.exists());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn publication_without_hard_links_never_replaces_a_name_taken_meanwhile() {
+        let (root, reservation) = reservation_in("no_hard_links_taken");
+        let destination = reservation.destination_path().to_path_buf();
+        let temporary = reservation.path().to_path_buf();
+        let claim = OutputNaming::claim_path(&destination);
+        std::fs::write(&destination, b"competing bytes").unwrap();
+
+        let error = reservation.publish_linking(|_, _| Err(hard_links_unsupported_error())).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{error}");
+        assert_eq!(std::fs::read(&destination).unwrap(), b"competing bytes");
+        assert!(!temporary.exists());
+        assert!(!claim.exists());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn other_hard_link_failures_fail_the_output_without_moving_it_into_place() {
+        let (root, reservation) = reservation_in("hard_link_denied");
+        let destination = reservation.destination_path().to_path_buf();
+        let temporary = reservation.path().to_path_buf();
+        let claim = OutputNaming::claim_path(&destination);
+
+        let error = reservation.publish_linking(|_, _| Err(io::Error::from(io::ErrorKind::PermissionDenied))).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!destination.exists());
         assert!(!temporary.exists());
         assert!(!claim.exists());
 

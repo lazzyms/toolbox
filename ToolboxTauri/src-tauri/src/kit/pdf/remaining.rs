@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::kit::common::limits::{self, bytes_label, duration_label, StoppableHelper};
-use crate::kit::common::{renamed_warning, FolderReservation, JobOutcome, OutputLocation, OutputNaming, OutputReservation};
+use crate::kit::common::{renamed_warning, JobOutcome, OutputLocation, OutputNaming, OutputReservation, StagedFolderReservation, TempDir};
 use crate::kit::compress::NO_SAVINGS;
 use crate::kit::contracts::{JpegColour, LimitKind, OutcomePointer, OutcomeWarning, SkipCode, SkipReason, ToolError, WarningKind};
 use crate::kit::images::source::{self, ImageFamily};
@@ -845,12 +845,12 @@ fn extract_with(request: &ExtractFromPdfRequest, input: PathBuf, helper: &TextHe
         }
     } else { None };
     let images = if request.mode.wants_images() {
-        let written = discover_images(&document, &pages).map_err(|error| ImageFailure { folder: None, message: error, warnings: Vec::new() })
+        let written = discover_images(&document, &pages).map_err(|error| ImageFailure { message: error, warnings: Vec::new() })
             .and_then(|candidates| write_images(&document, &input, &request.output_location, &candidates, request.min_image_size));
         match written {
             Ok(images) => images,
-            Err(ImageFailure { folder, message, warnings }) => {
-                let outputs = text.map(|text| text.path).into_iter().chain(folder).collect();
+            Err(ImageFailure { message, warnings }) => {
+                let outputs = text.map(|text| text.path).into_iter().collect();
                 return warnings.into_iter().fold(JobOutcome::failure_with_outputs(input, outputs, ToolError::processing(message)), JobOutcome::with_warning);
             }
         }
@@ -1087,7 +1087,6 @@ impl ImageRun {
 
 #[derive(Debug)]
 struct ImageFailure {
-    folder: Option<PathBuf>,
     message: String,
     warnings: Vec<OutcomeWarning>,
 }
@@ -1097,8 +1096,8 @@ struct ImageFailure {
 /// saved bytes match one already saved, is a duplicate and saved once, under the first page where it appears.
 /// A small image is counted once however often it is used. An image that can't be decoded is reported with its
 /// page and left out; the rest are still saved. No folder is made when nothing is saved, and it fails when
-/// images were found but none could be saved. On failure nothing is published, except the images published
-/// before a later publish failed, whose folder is then reported with the error.
+/// images were found but none could be saved. The folder is built out of sight and published whole, so on
+/// failure nothing appears in the destination.
 fn write_images(document: &Document, input: &Path, location: &OutputLocation, candidates: &[ImageCandidate], min_size: Option<u32>) -> Result<ImageRun, ImageFailure> {
     use sha2::{Digest, Sha256};
     let mut run = ImageRun::default();
@@ -1106,7 +1105,7 @@ fn write_images(document: &Document, input: &Path, location: &OutputLocation, ca
     let mut seen_bytes = std::collections::HashSet::new();
     let mut colours = [(JpegColour::Cmyk, Vec::new()), (JpegColour::Inverted, Vec::new())];
     let mut folder = None;
-    let mut reservations = Vec::new();
+    let mut written = 0;
     for candidate in candidates {
         let first_use = match candidate.source { ImageSource::Object(id) => seen_objects.insert(id), ImageSource::Inline(_) => true };
         let small = min_size.is_some_and(|min| (candidate.width > 0 && candidate.width < i64::from(min)) || (candidate.height > 0 && candidate.height < i64::from(min)));
@@ -1136,33 +1135,38 @@ fn write_images(document: &Document, input: &Path, location: &OutputLocation, ca
             if cmyk { colours[0].1.push(page); }
             if inverted { colours[1].1.push(page); }
         }
-        let fail = |message: String, warnings: Vec<OutcomeWarning>| ImageFailure { folder: None, message, warnings };
+        let fail = |message: String, warnings: Vec<OutcomeWarning>| ImageFailure { message, warnings };
         let folder = match &mut folder {
             Some(folder) => folder,
-            None => match OutputNaming::reserve_folder(input, location, "-images") {
+            None => match reserve_images_folder(input, location) {
                 Ok(reserved) => folder.insert(reserved),
                 Err(error) => return Err(fail(format!("Could not create the images folder: {error}"), run.warnings)),
             },
         };
         let name = format!("page-{page}-image-{image}.{}", extracted.extension());
-        let reservation = match OutputNaming::reserve_named_candidate(&folder.path().join(&name)) {
-            Ok(Some(reservation)) => reservation,
-            Ok(None) => return Err(fail(format!("Could not reserve extracted image output: {name} already exists"), run.warnings)),
-            Err(error) => return Err(fail(format!("Could not reserve extracted image output: {error}"), run.warnings)),
-        };
-        if let Err(error) = fs::write(reservation.path(), extracted.bytes()) { return Err(fail(format!("Could not write extracted image: {error}"), run.warnings)); }
-        reservations.push(reservation);
+        if let Err(error) = write_extracted_image(folder, &name, extracted.bytes()) { return Err(fail(format!("Could not write extracted image: {error}"), run.warnings)); }
+        written += 1;
     }
     run.warnings.extend(colours.into_iter().filter(|(_, pages)| !pages.is_empty()).map(|(colour, pages)| colour_warning(colour, pages)));
     let Some(folder) = folder else {
         if run.undecodable == 0 { return Ok(run); }
         let message = if run.undecodable == 1 { "The image couldn't be decoded, so nothing was saved.".to_string() } else { format!("None of the {} could be decoded, so nothing was saved.", image_count(run.undecodable)) };
-        return Err(ImageFailure { folder: None, message, warnings: run.warnings });
+        return Err(ImageFailure { message, warnings: run.warnings });
     };
-    match publish_extracted_images(folder, reservations) {
+    match publish_extracted_images(folder, written) {
         Ok(saved) => Ok(ImageRun { saved: Some(saved), ..run }),
-        Err((folder, message)) => Err(ImageFailure { folder, message, warnings: run.warnings }),
+        Err(message) => Err(ImageFailure { message, warnings: run.warnings }),
     }
+}
+
+/// Reserves the "{stem}-images" folder, built out of sight beside the destination until it is published whole.
+fn reserve_images_folder(input: &Path, location: &OutputLocation) -> std::io::Result<StagedFolderReservation> {
+    OutputNaming::reserve_staged_folder(input, location, "-images")
+}
+
+fn write_extracted_image(folder: &StagedFolderReservation, name: &str, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    fs::OpenOptions::new().write(true).create_new(true).open(folder.path().join(name))?.write_all(bytes)
 }
 
 /// Names an image that couldn't be saved, why, and what happened instead, in `closing`.
@@ -1210,21 +1214,12 @@ fn grouped(value: u64) -> String {
     grouped
 }
 
-/// Publishes each image into its reserved folder in order. The folder is kept once one image is published.
-fn publish_extracted_images(folder: FolderReservation, reservations: Vec<OutputReservation>) -> Result<SavedImages, (Option<PathBuf>, String)> {
-    let mut count = 0;
-    let mut pending = reservations.into_iter();
-    while let Some(reservation) = pending.next() {
-        if let Err(error) = reservation.publish() {
-            drop(pending);
-            if count == 0 { return Err((None, format!("Could not publish extracted image: {error}"))); }
-            let folder = folder.publish();
-            let name = folder.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            return Err((Some(folder), format!("Could not publish extracted image: {error}. The {} before it {} saved in {name}.", image_count(count), if count == 1 { "was" } else { "were" })));
-        }
-        count += 1;
+/// Publishes the folder of `count` written images whole, or nothing.
+fn publish_extracted_images(folder: StagedFolderReservation, count: usize) -> Result<SavedImages, String> {
+    match folder.publish() {
+        Ok(folder) => Ok(SavedImages { folder, count }),
+        Err(error) => Err(format!("Could not publish extracted images: {error}")),
     }
-    Ok(SavedImages { folder: folder.publish(), count })
 }
 
 fn selected_pdf_pages(document: &Document, requested: Option<&Vec<usize>>) -> Result<Vec<u32>, String> {
@@ -1419,24 +1414,26 @@ pub fn compress_pdf(input: PathBuf, location: &OutputLocation, images: Option<su
         Err(error) => return failure(input, format!("Could not reserve compressed PDF output: {error}")),
     };
     let recompressed = images.map_or(0, |settings| super::recompress::recompress_images(&mut source, settings));
-    // Recompressed images go through a staged copy beside the reservation; it is removed on every path.
-    let staged = (recompressed > 0).then(|| StagedFile({
-        let mut path = output.path().as_os_str().to_owned();
-        path.push(".images");
-        PathBuf::from(path)
-    }));
-    let repack_from = match &staged {
-        Some(staged) => match source.save(&staged.0) {
-            Ok(_) => staged.0.clone(),
-            Err(error) => return failure(input, format!("Could not write the recompressed PDF: {error}")),
-        },
+    // Recompressed images go through a copy in a private workspace, never the destination; it is removed on every path.
+    let workspace = match (recompressed > 0).then(TempDir::new).transpose() {
+        Ok(workspace) => workspace,
+        Err(error) => return failure(input, format!("Could not write the recompressed PDF: {error}")),
+    };
+    let repack_from = match &workspace {
+        Some(workspace) => {
+            let staged = workspace.0.join("recompressed.pdf");
+            match source.save(&staged) {
+                Ok(_) => staged,
+                Err(error) => return failure(input, format!("Could not write the recompressed PDF: {error}")),
+            }
+        }
         None => input.clone(),
     };
     // qpdf works from the file, so the parsed copy is not held while it runs or while the copy is verified.
     drop(source);
     let result = Command::new(qpdf).arg("--object-streams=generate").arg("--recompress-flate").arg("--compression-level=9")
         .arg("--deterministic-id").arg(&repack_from).arg(output.path()).output_until_stopped();
-    drop(staged);
+    drop(workspace);
     match result {
         // qpdf exits 3 when it succeeded with warnings; verification below decides whether the copy is sound.
         Ok(result) if result.status.success() || result.status.code() == Some(3) => {}
@@ -1467,14 +1464,6 @@ fn compressed_detail(recompressed: usize) -> String {
         0 => "PDF repacked without loss".to_string(),
         1 => "1 image recompressed and PDF repacked".to_string(),
         count => format!("{count} images recompressed and PDF repacked"),
-    }
-}
-
-struct StagedFile(PathBuf);
-
-impl Drop for StagedFile {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
     }
 }
 
@@ -2851,42 +2840,58 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn extracted_image_publication_reports_the_folder_of_images_published_before_a_later_conflict() {
-        let temp=split_fixture_root("images-folder-partial");
+    fn extracted_images_folder_appears_in_the_destination_only_when_published_whole() {
+        let temp=split_fixture_root("images-folder-staged");
         let input=temp.join("source.pdf");
         fs::write(&input,b"source").unwrap();
-        let reserve=|folder: &FolderReservation, name: &str, data: &[u8]| {
-            let reservation=OutputNaming::reserve_named_candidate(&folder.path().join(name)).unwrap().unwrap();
-            fs::write(reservation.path(),data).unwrap();
-            reservation
-        };
-
-        let folder=OutputNaming::reserve_folder(&input,&OutputLocation::AlongsideInput,"-images").unwrap();
-        let reservations=vec![
-            reserve(&folder,"page-1-image-1.jpg",b"first extracted image"),
-            reserve(&folder,"page-1-image-2.jpg",b"second extracted image"),
-            reserve(&folder,"page-2-image-1.jpg",b"third extracted image"),
-        ];
         let images=temp.join("source-images");
-        fs::write(images.join("page-1-image-2.jpg"),b"competing replacement").unwrap();
 
-        let (published,message)=publish_extracted_images(folder,reservations).unwrap_err();
+        let folder=reserve_images_folder(&input,&OutputLocation::AlongsideInput).unwrap();
+        write_extracted_image(&folder,"page-1-image-1.jpg",b"first extracted image").unwrap();
+        write_extracted_image(&folder,"page-2-image-1.png",b"second extracted image").unwrap();
 
-        assert_eq!(published,Some(images.clone()));
-        assert!(message.starts_with("Could not publish extracted image: "),"{message}");
-        assert!(message.ends_with("The 1 image before it was saved in source-images."),"{message}");
-        assert_eq!(sorted_names(&images),vec!["page-1-image-1.jpg","page-1-image-2.jpg"]);
+        assert!(!images.exists(),"the folder is not in the destination before publish");
+        let saved=publish_extracted_images(folder,2).unwrap();
+
+        assert_eq!(saved.folder,images);
+        assert_eq!(saved.count,2);
+        assert_eq!(sorted_names(&images),vec!["page-1-image-1.jpg","page-2-image-1.png"]);
         assert_eq!(fs::read(images.join("page-1-image-1.jpg")).unwrap(),b"first extracted image");
-        assert_eq!(fs::read(images.join("page-1-image-2.jpg")).unwrap(),b"competing replacement");
+        assert_eq!(sorted_names(&temp),vec!["source-images","source.pdf"],"nothing else is left beside the input");
+        fs::remove_dir_all(temp).unwrap();
+    }
 
-        let folder=OutputNaming::reserve_folder(&input,&OutputLocation::AlongsideInput,"-images").unwrap();
-        let blocked=reserve(&folder,"page-1-image-1.jpg",b"only image");
-        let numbered=temp.join("source-images-1");
-        fs::create_dir(numbered.join("page-1-image-1.jpg")).unwrap();
+    #[test]
+    fn extracted_images_are_not_published_into_a_folder_that_takes_the_name_first_and_leave_nothing_behind() {
+        let temp=split_fixture_root("images-folder-conflict");
+        let input=temp.join("source.pdf");
+        fs::write(&input,b"source").unwrap();
+        let images=temp.join("source-images");
 
-        let (published,_)=publish_extracted_images(folder,vec![blocked]).unwrap_err();
+        let folder=reserve_images_folder(&input,&OutputLocation::AlongsideInput).unwrap();
+        write_extracted_image(&folder,"page-1-image-1.jpg",b"extracted image").unwrap();
+        fs::create_dir(&images).unwrap();
+        fs::write(images.join("mine.txt"),b"someone else's folder").unwrap();
 
-        assert_eq!(published,None,"a folder with nothing published in it is not reported");
+        let message=publish_extracted_images(folder,1).unwrap_err();
+
+        assert!(message.starts_with("Could not publish extracted images: "),"{message}");
+        assert_eq!(sorted_names(&images),vec!["mine.txt"],"the other folder is left as it was");
+        assert_eq!(sorted_names(&temp),vec!["source-images","source.pdf"],"no staging folder or claim is left behind");
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn a_discarded_extracted_images_folder_leaves_nothing_in_the_destination() {
+        let temp=split_fixture_root("images-folder-discarded");
+        let input=temp.join("source.pdf");
+        fs::write(&input,b"source").unwrap();
+
+        let folder=reserve_images_folder(&input,&OutputLocation::AlongsideInput).unwrap();
+        write_extracted_image(&folder,"page-1-image-1.jpg",b"extracted image").unwrap();
+        drop(folder);
+
+        assert_eq!(sorted_names(&temp),vec!["source.pdf"]);
         fs::remove_dir_all(temp).unwrap();
     }
 
