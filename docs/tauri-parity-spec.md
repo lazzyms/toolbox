@@ -146,7 +146,7 @@ signing remain deferred.
   of platform code signing. Preserve the installed app on update failure.
 - Keep feature availability explicit and typed. Missing, corrupt, unsupported,
   or over-limit inputs produce no output and do not modify the source.
-- Retain the project glossary in `CONTEXT.md`; use “supported target”,
+- Retain the project glossary in `GLOSSARY.md`; use “supported target”,
   “release artifact”, “bundled helper”, “development override”, “adapter”, and
   “model baseline” consistently.
 
