@@ -8720,6 +8720,40 @@ mod command_tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    // The fake helper is a /bin/sh script, so this check runs on Unix-like targets only.
+    #[cfg(unix)]
+    #[test]
+    fn compress_files_writes_the_recompressed_pdf_in_a_private_workspace_not_the_destination() {
+        use crate::kit::common::fake_helper::FakeHelper;
+        let env = EnvOverride::new();
+        let real = crate::kit::resources::resolve_helper(&crate::kit::resources::QPDF).expect("qpdf is required for the native suite");
+        let root = sandbox("compress-files-private-side-file");
+        let pdf = root.join("private-side.pdf");
+        make_photo_pdf(&pdf);
+        let helper = FakeHelper::install(&root, "qpdf", Some(&real));
+        let output_location = location(&root, "out");
+        let OutputLocation::CustomFolder(destination) = output_location.clone() else { unreachable!() };
+
+        let env = env.set("TOOLBOX_RESOURCE_ROOT", concat!(env!("CARGO_MANIFEST_DIR"), "/resources")).set("TOOLBOX_QPDF_PATH", &helper.script);
+        let outcomes = compress(&[pdf.clone()], CompressLevel::Medium, output_location);
+        drop(env);
+        // Tests that do not take the env lock may reach the fake while it is installed, so keep only this run's calls.
+        let calls = helper.invocations().into_iter()
+            .filter(|call| call.arguments.iter().any(|argument| argument.contains("private-side-compressed")))
+            .collect::<Vec<_>>();
+
+        let [outcome] = outcomes.as_slice() else { panic!("one outcome per input") };
+        assert!(outcome.error().is_none(), "{outcome:?}");
+        assert_eq!(outcome.detail, "3 images recompressed and PDF repacked");
+        let [call] = calls.as_slice() else { panic!("qpdf repacks once: {calls:?}") };
+        let repacked_from = std::path::Path::new(&call.arguments[call.arguments.len() - 2]);
+        assert_ne!(repacked_from, pdf.as_path(), "the recompressed copy is repacked, not the original");
+        assert!(!repacked_from.starts_with(&root), "the recompressed copy was written beside the user's files: {}", repacked_from.display());
+        assert!(!repacked_from.exists(), "the private workspace is removed after the run");
+        assert_eq!(std::fs::read_dir(&destination).unwrap().map(|entry| entry.unwrap().path()).collect::<Vec<_>>(), outcome.output_paths().to_vec());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[test]
     fn compress_files_writes_byte_identical_pdfs_on_a_repeat_run_and_leaves_no_staged_files() {
         let root = sandbox("compress-files-repeat");
