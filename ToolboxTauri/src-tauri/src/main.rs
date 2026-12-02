@@ -4677,6 +4677,63 @@ mod command_tests {
         outputs
     }
 
+    /// Each kept command with how many outputs its first run made.
+    type Reruns<'a> = Vec<(&'static str, usize, Box<dyn Fn() -> Vec<PathBuf> + 'a>)>;
+
+    /// Runs a command once and keeps it so the matrix can run it again into the same folder.
+    fn rerunnable<'a>(reruns: &mut Reruns<'a>, command: &'static str, run: impl Fn() -> Vec<PathBuf> + 'a) -> Vec<PathBuf> {
+        let outputs = run();
+        reruns.push((command, outputs.len(), Box::new(run)));
+        outputs
+    }
+
+    /// Like `rerunnable`, for a command whose outcomes the matrix inspects beyond their paths.
+    fn rerunnable_outcomes<'a>(reruns: &mut Reruns<'a>, command: &'static str, run: impl Fn() -> Vec<JobOutcome> + 'a) -> Vec<JobOutcome> {
+        let outcomes = run();
+        let made = outcomes.iter().map(|outcome| outcome.output_paths().len()).sum();
+        reruns.push((command, made, Box::new(move || run().iter().flat_map(|outcome| outcome.output_paths().to_vec()).collect())));
+        outcomes
+    }
+
+    fn files_under(folder: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+        let mut entries = std::collections::BTreeMap::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                entries.insert(path.clone(), None);
+                entries.extend(files_under(&path));
+            } else {
+                entries.insert(path.clone(), Some(std::fs::read(&path).unwrap()));
+            }
+        }
+        entries
+    }
+
+    /// Runs every kept command a second time and checks that it only adds: every file and
+    /// folder the first run left, originals included, is unchanged, and every new output is a
+    /// path that did not exist before.
+    fn assert_reruns_only_add(root: &Path, reruns: &Reruns<'_>) {
+        let covered = reruns.iter().map(|(command, _, _)| *command).collect::<std::collections::BTreeSet<_>>();
+        let registered = crate::kit::contracts::native_capabilities().iter().map(|capability| capability.command.as_str()).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(covered, registered, "the rerun must cover every registered command");
+        let before = files_under(root);
+        for (command, made, run) in reruns {
+            let outputs = run();
+            assert_eq!(outputs.len(), *made, "{command} made a different number of outputs when it ran again: {outputs:?}");
+            for output in outputs {
+                assert!(!before.contains_key(&output), "{command} reran into {}, which its first run already had", output.display());
+                assert!(output.exists(), "{command} reported a missing rerun output {}", output.display());
+            }
+        }
+        let after = files_under(root);
+        for (path, contents) in &before {
+            match contents {
+                Some(bytes) => assert_eq!(after.get(path), Some(&Some(bytes.clone())), "{} changed when its command ran again", path.display()),
+                None => assert_eq!(after.get(path), Some(&None), "{} is no longer a folder after the rerun", path.display()),
+            }
+        }
+    }
+
     // TIFF Split mode predates declared suffixes and keeps its shipped names.
     // Extract from PDF declares its text suffix and names its images folder -images.
     // Extract GIF Frames writes one timings file beside its frames. These are the only
@@ -5563,33 +5620,38 @@ mod command_tests {
         let blank_out_of_range = tauri::async_runtime::block_on(classify_pdf_blank_pages(scene::BlankPagesRequest { path: pdf.clone(), page_indices: vec![2] })).err().expect("an out-of-range page must be rejected");
         assert!(matches!(blank_out_of_range.kind, ErrorKind::InvalidInput), "kind: {:?}", blank_out_of_range.kind);
         assert_eq!(std::fs::read(&pdf).unwrap(), plain_pdf_bytes, "blank-page classification must not change the source PDF");
-        outputs.extend(named(&mut naming, "export_pdf_scene", pdf.clone(), assert_success("PDF scene", run_export_pdf_scene(RunEvents::silent(), scene::ExportRequest { paths: vec![pdf.clone()], scene: visual_scene, output_location: OutputLocation::AlongsideInput, output_path: None, sections: Default::default() }, no_packs()))));
-        outputs.extend(named(&mut naming, "remove_password", protected.clone(), assert_success("unlock", remove_password(RunEvents::silent(), PasswordRequest { paths: vec![protected], password: crate::kit::TEST_PASSWORD.into(), password_overrides: Default::default(), output_location: location(&root, "unlock") }))));
-        outputs.extend(named(&mut naming, "bates_number_pdfs", pdf.clone(), assert_success("bates", bates_number_pdfs(RunEvents::silent(), bates::BatesRequest { paths: vec![pdf.clone()], run: None, format: bates::BatesFormat { prefix: "HL".into(), suffix: String::new(), start: 1, digits: 6, position: bates::BatesPosition::BottomRight, font_family: None, font_size: 10. }, output_location: location(&root, "bates") }))));
-        outputs.extend(named(&mut naming, "merge_pdfs", pdf.clone(), assert_merge_success("merge", &[pdf.clone(), pdf_two.clone()], run_merge_pdfs(&MergePdfRequest { paths: vec![pdf.clone(), pdf_two.clone()], output_location: location(&root, "merge"), output_path: None }))));
-        outputs.extend(named(&mut naming, "crop_pdf", pdf.clone(), assert_success("crop pdf", crop_pdf(RunEvents::silent(), CropPdfRequest { paths: vec![pdf.clone()], spec: CropSpec::Margins { top: 36.0, right: 18.0, bottom: 36.0, left: 18.0 }, scope: RangedPageScope::All, output_location: location(&root, "crop pdf") }))));
-        outputs.extend(named(&mut naming, "resize_pdf", pdf.clone(), assert_success("resize pdf", resize_pdf(RunEvents::silent(), ResizePdfRequest { paths: vec![pdf.clone()], size: TargetSize::Preset("a4".into()), orientation: ResizeOrientation::Match, placement: ResizePlacement::Fit, scope: RangedPageScope::All, output_location: location(&root, "resize pdf") }))));
-        outputs.extend(named(&mut naming, "protect_files", pdf_two.clone(), assert_success("lock", protect_files(RunEvents::silent(), PasswordRequest { paths: vec![pdf_two.clone()], password: crate::kit::TEST_OVERRIDE_PASSWORD.into(), password_overrides: Default::default(), output_location: location(&root, "protect") }))));
-        outputs.extend(named(&mut naming, "images_to_pdf", image.clone(), assert_aggregate_success("images to pdf", &[image.clone(), image_two.clone()], run_images_to_pdf(&ImagesToPdfRequest { layout: Default::default(), paths: vec![image.clone(), image_two.clone()], output_location: location(&root, "images to pdf"), output_path: None }))));
-        outputs.extend(named(&mut naming, "pdf_to_images", pdf.clone(), assert_success("pdf to images", pdf_to_images(RunEvents::silent(), PdfToImagesRequest { paths: vec![pdf.clone()], dpi: 72, format: "png".into(), page_range: None, pages: None, picks: Vec::new(), output_location: location(&root, "pdf to images") }))));
-        let selected_image_outputs = assert_success("pdf selected pages to images", pdf_to_images(RunEvents::silent(), PdfToImagesRequest { paths: vec![pdf.clone()], dpi: 72, format: "png".into(), page_range: None, pages: Some(vec![1]), picks: Vec::new(), output_location: location(&root, "pdf selected pages to images") }));
+        let mixed_pdf = root.join("mixed.pdf");
+        let formatted_folder = root.join("formatted pdf");
+        let formatted_path = formatted_folder.join("Move-out checklist.pdf");
+        let web_page = root.join("menu.html");
+        let ebook = root.join("lighthouse.epub");
+        let mut reruns: Reruns = Vec::new();
+        outputs.extend(named(&mut naming, "export_pdf_scene", pdf.clone(), rerunnable(&mut reruns, "export_pdf_scene", || assert_success("PDF scene", run_export_pdf_scene(RunEvents::silent(), scene::ExportRequest { paths: vec![pdf.clone()], scene: visual_scene.clone(), output_location: OutputLocation::AlongsideInput, output_path: None, sections: Default::default() }, no_packs())))));
+        outputs.extend(named(&mut naming, "remove_password", protected.clone(), rerunnable(&mut reruns, "remove_password", || assert_success("unlock", remove_password(RunEvents::silent(), PasswordRequest { paths: vec![protected.clone()], password: crate::kit::TEST_PASSWORD.into(), password_overrides: Default::default(), output_location: location(&root, "unlock") })))));
+        outputs.extend(named(&mut naming, "bates_number_pdfs", pdf.clone(), rerunnable(&mut reruns, "bates_number_pdfs", || assert_success("bates", bates_number_pdfs(RunEvents::silent(), bates::BatesRequest { paths: vec![pdf.clone()], run: None, format: bates::BatesFormat { prefix: "HL".into(), suffix: String::new(), start: 1, digits: 6, position: bates::BatesPosition::BottomRight, font_family: None, font_size: 10. }, output_location: location(&root, "bates") })))));
+        outputs.extend(named(&mut naming, "merge_pdfs", pdf.clone(), rerunnable(&mut reruns, "merge_pdfs", || assert_merge_success("merge", &[pdf.clone(), pdf_two.clone()], run_merge_pdfs(&MergePdfRequest { paths: vec![pdf.clone(), pdf_two.clone()], output_location: location(&root, "merge"), output_path: None })))));
+        outputs.extend(named(&mut naming, "crop_pdf", pdf.clone(), rerunnable(&mut reruns, "crop_pdf", || assert_success("crop pdf", crop_pdf(RunEvents::silent(), CropPdfRequest { paths: vec![pdf.clone()], spec: CropSpec::Margins { top: 36.0, right: 18.0, bottom: 36.0, left: 18.0 }, scope: RangedPageScope::All, output_location: location(&root, "crop pdf") })))));
+        outputs.extend(named(&mut naming, "resize_pdf", pdf.clone(), rerunnable(&mut reruns, "resize_pdf", || assert_success("resize pdf", resize_pdf(RunEvents::silent(), ResizePdfRequest { paths: vec![pdf.clone()], size: TargetSize::Preset("a4".into()), orientation: ResizeOrientation::Match, placement: ResizePlacement::Fit, scope: RangedPageScope::All, output_location: location(&root, "resize pdf") })))));
+        outputs.extend(named(&mut naming, "protect_files", pdf_two.clone(), rerunnable(&mut reruns, "protect_files", || assert_success("lock", protect_files(RunEvents::silent(), PasswordRequest { paths: vec![pdf_two.clone()], password: crate::kit::TEST_OVERRIDE_PASSWORD.into(), password_overrides: Default::default(), output_location: location(&root, "protect") })))));
+        outputs.extend(named(&mut naming, "images_to_pdf", image.clone(), rerunnable(&mut reruns, "images_to_pdf", || assert_aggregate_success("images to pdf", &[image.clone(), image_two.clone()], run_images_to_pdf(&ImagesToPdfRequest { layout: Default::default(), paths: vec![image.clone(), image_two.clone()], output_location: location(&root, "images to pdf"), output_path: None })))));
+        outputs.extend(named(&mut naming, "pdf_to_images", pdf.clone(), rerunnable(&mut reruns, "pdf_to_images", || assert_success("pdf to images", pdf_to_images(RunEvents::silent(), PdfToImagesRequest { paths: vec![pdf.clone()], dpi: 72, format: "png".into(), page_range: None, pages: None, picks: Vec::new(), output_location: location(&root, "pdf to images") })))));
+        let selected_image_outputs = rerunnable(&mut reruns, "pdf_to_images", || assert_success("pdf selected pages to images", pdf_to_images(RunEvents::silent(), PdfToImagesRequest { paths: vec![pdf.clone()], dpi: 72, format: "png".into(), page_range: None, pages: Some(vec![1]), picks: Vec::new(), output_location: location(&root, "pdf selected pages to images") })));
         assert_eq!(selected_image_outputs.len(), 1, "selected PDF page rendering must produce only the selected page");
         outputs.extend(named(&mut naming, "pdf_to_images", pdf.clone(), selected_image_outputs));
-        let mixed_pdf = root.join("mixed.pdf"); make_extract_pdf(&mixed_pdf, &[(true, true)]);
+        make_extract_pdf(&mixed_pdf, &[(true, true)]);
         let mixed_pdf_bytes = std::fs::read(&mixed_pdf).unwrap();
         if pdftotext_available() {
-            outputs.extend(named(&mut naming, "extract_from_pdf", pdf.clone(), assert_success("extract text from pdf", extract_from_pdf(RunEvents::silent(), extract_request(vec![pdf.clone()], ExtractMode::Text, None, location(&root, "extract text"))))));
-            let both = assert_success("extract text and images from pdf", extract_from_pdf(RunEvents::silent(), extract_request(vec![mixed_pdf.clone()], ExtractMode::Both, None, location(&root, "extract both"))));
+            outputs.extend(named(&mut naming, "extract_from_pdf", pdf.clone(), rerunnable(&mut reruns, "extract_from_pdf", || assert_success("extract text from pdf", extract_from_pdf(RunEvents::silent(), extract_request(vec![pdf.clone()], ExtractMode::Text, None, location(&root, "extract text")))))));
+            let both = rerunnable(&mut reruns, "extract_from_pdf", || assert_success("extract text and images from pdf", extract_from_pdf(RunEvents::silent(), extract_request(vec![mixed_pdf.clone()], ExtractMode::Both, None, location(&root, "extract both")))));
             assert_eq!(both, [root.join("extract both").join("mixed-text.txt"), root.join("extract both").join("mixed-images")], "Both saves the text file and the images folder together");
             outputs.extend(named(&mut naming, "extract_from_pdf", mixed_pdf.clone(), both));
         }
         // PDF to EPUB reads text in-process, so it needs no helper or pack.
-        let epub = assert_success("pdf to epub", pdf_to_epub(RunEvents::silent(), to_epub::PdfToEpubRequest { paths: vec![pdf.clone()], output_location: location(&root, "pdf to epub"), remove_headers_and_footers: true, cover: to_epub::EpubCover::NoCover, title: None, author: None, page_range: None }));
+        let epub = rerunnable(&mut reruns, "pdf_to_epub", || assert_success("pdf to epub", pdf_to_epub(RunEvents::silent(), to_epub::PdfToEpubRequest { paths: vec![pdf.clone()], output_location: location(&root, "pdf to epub"), remove_headers_and_footers: true, cover: to_epub::EpubCover::NoCover, title: None, author: None, page_range: None })));
         assert_eq!(epub, [root.join("pdf to epub").join("document.epub")], "PDF to EPUB names its book after the PDF with no suffix");
         outputs.extend(named(&mut naming, "pdf_to_epub", pdf.clone(), epub));
-        let formatted_folder = root.join("formatted pdf"); std::fs::create_dir_all(&formatted_folder).unwrap();
-        let formatted_path = formatted_folder.join("Move-out checklist.pdf");
-        let formatted_pdf = assert_aggregate_success("formatted pdf", std::slice::from_ref(&formatted_path), run_create_formatted_pdf(formatted_request(&formatted_path), no_packs()));
+        std::fs::create_dir_all(&formatted_folder).unwrap();
+        let formatted_pdf = rerunnable(&mut reruns, "create_formatted_pdf", || assert_aggregate_success("formatted pdf", std::slice::from_ref(&formatted_path), run_create_formatted_pdf(formatted_request(&formatted_path), no_packs())));
         assert_eq!(formatted_pdf, [formatted_path.clone()]);
         // The bold run is its own text object, which lopdf ends with a line break.
         assert!(lopdf::Document::load(&formatted_path).unwrap().extract_text(&[1]).unwrap().replace('\n', "").contains("Return the keys."));
@@ -5602,10 +5664,10 @@ mod command_tests {
         assert_eq!(font_choices.bundled, ["Liberation Sans", "Liberation Serif", "Liberation Mono", "Carlito", "Caladea", "DejaVu Sans"], "the picker lists the shared bundled fonts first");
         assert!(font_choices.system.iter().all(|family| !font_choices.bundled.contains(family)), "an installed font with a bundled name is listed once");
         outputs.extend(named(&mut naming, "create_formatted_pdf", formatted_path.clone(), formatted_pdf));
-        let converted = assert_success("convert to pdf", convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [text.clone()], "outputLocation": location(&root, "convert to pdf"), "plainText": { "font": "monospace", "encoding": "detect", "wrapLines": true } })));
+        let converted = rerunnable(&mut reruns, "convert_to_pdf", || assert_success("convert to pdf", convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [text.clone()], "outputLocation": location(&root, "convert to pdf"), "plainText": { "font": "monospace", "encoding": "detect", "wrapLines": true } }))));
         assert!(lopdf::Document::load(&converted[0]).unwrap().extract_text(&[1]).unwrap().contains("Caf\u{e9} notes"), "converted text must stay searchable");
         outputs.extend(named(&mut naming, "convert_to_pdf", text.clone(), converted));
-        let markdown_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [markdown.clone()], "outputLocation": location(&root, "convert markdown to pdf"), "markdown": { "bodyFont": "sans", "codeStyle": "shaded", "tableOfContents": true } })));
+        let markdown_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [markdown.clone()], "outputLocation": location(&root, "convert markdown to pdf"), "markdown": { "bodyFont": "sans", "codeStyle": "shaded", "tableOfContents": true } }))));
         assert_eq!(markdown_outcomes[0].detail, "2 pages. Remote content left out: 1 image from the internet wasn't loaded.", "{markdown_outcomes:?}");
         let converted_markdown = markdown_outcomes[0].output_paths().to_vec();
         let markdown_pdf = lopdf::Document::load(&converted_markdown[0]).unwrap();
@@ -5614,16 +5676,14 @@ mod command_tests {
         assert!(["Release notes", "build", "cargo test", "the site"].iter().all(|expected| markdown_text.contains(expected)), "converted Markdown must stay searchable: {markdown_text}");
         assert!(markdown_pdf.catalog().unwrap().has(b"Outlines"), "headings become bookmarks");
         outputs.extend(named(&mut naming, "convert_to_pdf", markdown.clone(), converted_markdown));
-        let web_page = root.join("menu.html");
         std::fs::write(root.join("menu.css"), "h1 { color: #ff0000 } body { background-color: #eeeeee }").unwrap();
         std::fs::write(&web_page, "<html><head><title>Menu</title><link rel=stylesheet href=menu.css><link rel=stylesheet href=https://example.com/site.css><script>document.write('SCRIPT RAN')</script></head><body><h1>Menu</h1><p>Soup <b>4</b></p><img src=https://example.com/photo.png alt=Photo></body></html>").unwrap();
-        let web_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [web_page.clone()], "outputLocation": location(&root, "convert html to pdf"), "webPages": { "backgroundGraphics": true } })));
+        let web_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [web_page.clone()], "outputLocation": location(&root, "convert html to pdf"), "webPages": { "backgroundGraphics": true } }))));
         assert_eq!(web_outcomes[0].detail, "1 page. Remote content left out: 1 image and 1 stylesheet from the internet weren't loaded.", "{web_outcomes:?}");
         let converted_web_page = web_outcomes[0].output_paths().to_vec();
         let web_text = lopdf::Document::load(&converted_web_page[0]).unwrap().extract_text(&[1]).unwrap();
         assert!(["Menu", "Soup", "Photo"].iter().all(|expected| web_text.contains(expected)) && !web_text.contains("SCRIPT RAN"), "converted HTML must stay searchable without running scripts: {web_text}");
         outputs.extend(named(&mut naming, "convert_to_pdf", web_page.clone(), converted_web_page));
-        let ebook = root.join("lighthouse.epub");
         let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         for (name, data) in [
             ("mimetype", "application/epub+zip"),
@@ -5637,21 +5697,21 @@ mod command_tests {
             std::io::Write::write_all(&mut archive, data.as_bytes()).unwrap();
         }
         std::fs::write(&ebook, archive.finish().unwrap().into_inner()).unwrap();
-        let ebook_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [ebook.clone()], "outputLocation": location(&root, "convert epub to pdf"), "ebooks": { "pageSize": "a4", "fontScale": 100 } })));
+        let ebook_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [ebook.clone()], "outputLocation": location(&root, "convert epub to pdf"), "ebooks": { "pageSize": "a4", "fontScale": 100 } }))));
         assert_eq!(ebook_outcomes[0].detail, "2 pages.", "{ebook_outcomes:?}");
         let converted_ebook = ebook_outcomes[0].output_paths().to_vec();
         let ebook_pdf = lopdf::Document::load(&converted_ebook[0]).unwrap();
         assert!(ebook_pdf.extract_text(&[1]).unwrap().contains("keeper lit the lamp") && ebook_pdf.extract_text(&[2]).unwrap().contains("ship sailed on"), "each chapter starts its own searchable page");
         assert!(ebook_pdf.catalog().unwrap().has(b"Outlines"), "the table of contents becomes bookmarks");
         outputs.extend(named(&mut naming, "convert_to_pdf", ebook.clone(), converted_ebook));
-        let rich_text_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [rich_text.clone()], "outputLocation": location(&root, "convert rich text to pdf") })));
+        let rich_text_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [rich_text.clone()], "outputLocation": location(&root, "convert rich text to pdf") }))));
         assert_eq!(rich_text_outcomes[0].detail, "1 page.", "{rich_text_outcomes:?}");
         assert!(["Times New Roman", "Arial"].iter().all(|family| rich_text_outcomes[0].fonts.iter().any(|font| font.requested_family == *family)), "requested RTF fonts are reported: {rich_text_outcomes:?}");
         let converted_rich_text = rich_text_outcomes[0].output_paths().to_vec();
         let rich_text_text = lopdf::Document::load(&converted_rich_text[0]).unwrap().extract_text(&[1]).unwrap();
         assert!(["Team memo", "Ship", "release", "Owner", "Date", "Done."].iter().all(|expected| rich_text_text.contains(expected)), "converted RTF must stay searchable: {rich_text_text}");
         outputs.extend(named(&mut naming, "convert_to_pdf", rich_text.clone(), converted_rich_text));
-        let word_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [word.clone()], "outputLocation": location(&root, "convert word to pdf") })));
+        let word_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [word.clone()], "outputLocation": location(&root, "convert word to pdf") }))));
         assert_eq!(word_outcomes[0].detail, "1 page.", "{word_outcomes:?}");
         let converted_word = word_outcomes[0].output_paths().to_vec();
         let word_pdf = lopdf::Document::load(&converted_word[0]).unwrap();
@@ -5659,7 +5719,7 @@ mod command_tests {
         assert!(["Project brief", "Scope and", "timeline", "Phase", "Week"].iter().all(|expected| word_text.contains(expected)), "converted DOCX must stay searchable: {word_text}");
         assert!(word_pdf.catalog().unwrap().has(b"Outlines"), "Word headings become bookmarks");
         outputs.extend(named(&mut naming, "convert_to_pdf", word.clone(), converted_word));
-        let odt_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [open_document.clone()], "outputLocation": location(&root, "convert odt to pdf") })));
+        let odt_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [open_document.clone()], "outputLocation": location(&root, "convert odt to pdf") }))));
         assert_eq!(odt_outcomes[0].detail, "1 page.", "{odt_outcomes:?}");
         let converted_odt = odt_outcomes[0].output_paths().to_vec();
         let odt_pdf = lopdf::Document::load(&converted_odt[0]).unwrap();
@@ -5667,20 +5727,20 @@ mod command_tests {
         assert!(["Meeting minutes", "Agreed", "actions", "Owner", "Due"].iter().all(|expected| odt_text.contains(expected)), "converted ODT must stay searchable: {odt_text}");
         assert!(odt_pdf.catalog().unwrap().has(b"Outlines"), "ODT headings become bookmarks");
         outputs.extend(named(&mut naming, "convert_to_pdf", open_document.clone(), converted_odt));
-        let sheet_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [workbook.clone()], "outputLocation": location(&root, "convert xlsx to pdf"), "spreadsheets": { "sheets": "visible", "printAreas": true, "fitToWidth": true } })));
+        let sheet_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [workbook.clone()], "outputLocation": location(&root, "convert xlsx to pdf"), "spreadsheets": { "sheets": "visible", "printAreas": true, "fitToWidth": true } }))));
         assert_eq!(sheet_outcomes[0].detail, "1 page. 1 sheet. 1 hidden sheet left out.", "{sheet_outcomes:?}");
         let converted_sheet = sheet_outcomes[0].output_paths().to_vec();
         let sheet_text = lopdf::Document::load(&converted_sheet[0]).unwrap().extract_text(&[1]).unwrap();
         assert!(["Quarter", "Spend", "Q1", "3"].iter().all(|expected| sheet_text.contains(expected)) && !sheet_text.contains("Scratch") && !sheet_text.contains("SUM"), "converted XLSX shows stored values of visible sheets: {sheet_text}");
         outputs.extend(named(&mut naming, "convert_to_pdf", workbook.clone(), converted_sheet));
-        let deck_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [deck.clone()], "outputLocation": location(&root, "convert pptx to pdf"), "presentations": { "speakerNotes": true, "hiddenSlides": false } })));
+        let deck_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [deck.clone()], "outputLocation": location(&root, "convert pptx to pdf"), "presentations": { "speakerNotes": true, "hiddenSlides": false } }))));
         assert_eq!(deck_outcomes[0].detail, "2 pages. 1 slide. 1 hidden slide left out.", "{deck_outcomes:?}");
         let converted_deck = deck_outcomes[0].output_paths().to_vec();
         let deck_pdf = lopdf::Document::load(&converted_deck[0]).unwrap();
         let deck_text = deck_pdf.extract_text(&[1, 2]).unwrap();
         assert!(["Launch plan", "Speaker notes", "Thank the team"].iter().all(|expected| deck_text.contains(expected)) && !deck_text.contains("Draft pricing"), "converted PPTX prints visible slides and their notes: {deck_text}");
         outputs.extend(named(&mut naming, "convert_to_pdf", deck.clone(), converted_deck));
-        let table_outcomes = tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [table.clone()], "outputLocation": location(&root, "convert table to pdf"), "tables": { "delimiter": "semicolon", "headerRow": true, "encoding": "detect", "orientation": "landscape", "fit": "width" } })));
+        let table_outcomes = rerunnable_outcomes(&mut reruns, "convert_to_pdf", || tauri::async_runtime::block_on(convert_to_pdf(RunEvents::silent(), serde_json::json!({ "paths": [table.clone()], "outputLocation": location(&root, "convert table to pdf"), "tables": { "delimiter": "semicolon", "headerRow": true, "encoding": "detect", "orientation": "landscape", "fit": "width" } }))));
         assert_eq!(table_outcomes[0].detail, "1 page. 2 rows, semicolon. Read as UTF-8.", "{table_outcomes:?}");
         let converted_table = table_outcomes[0].output_paths().to_vec();
         let table_pdf = lopdf::Document::load(&converted_table[0]).unwrap();
@@ -5688,17 +5748,17 @@ mod command_tests {
         let mut rest = table_text.as_str();
         assert!(["Order", "Customer", "Note", "1001", "Smith; Jo", "said \"hi\"", "1002", "Lee", "plain"].iter().all(|expected| rest.find(expected).map(|at| rest = &rest[at + expected.len()..]).is_some()), "converted CSV cells stay in order: {table_text}");
         outputs.extend(named(&mut naming, "convert_to_pdf", table.clone(), converted_table));
-        outputs.extend(named(&mut naming, "split_pdf", pdf.clone(), assert_success("split", split_pdf(RunEvents::silent(), SplitPdfRequest { paths: vec![pdf.clone()], mode: SplitMode::EveryN { pages: 1 }.into(), output_location: location(&root, "split") }))));
-        outputs.extend(named(&mut naming, "extract_from_pdf", image_pdf.clone(), assert_success("extract images from pdf", extract_from_pdf(RunEvents::silent(), extract_request(vec![image_pdf.clone()], ExtractMode::Images, None, location(&root, "extract images"))))));
-        outputs.extend(named(&mut naming, "ocr_pdf", scan.clone(), assert_ocr_adapter("ocr", run_ocr_pdf(RunEvents::silent(), OcrRequest { paths: vec![scan.clone()], page_range: None, mode: "text".into(), force: false, languages: vec!["eng".into()], output_location: location(&root, "ocr"), language_overrides: Default::default() }, no_packs()))));
-        outputs.extend(named(&mut naming, "extract_pdf_pages", pdf.clone(), assert_success("extract pages", extract_pdf_pages(RunEvents::silent(), PageSelectionRequest { paths: vec![pdf.clone()], pages: vec![], page_ranges: Some("1".into()), output_location: location(&root, "extract pages") }))));
+        outputs.extend(named(&mut naming, "split_pdf", pdf.clone(), rerunnable(&mut reruns, "split_pdf", || assert_success("split", split_pdf(RunEvents::silent(), SplitPdfRequest { paths: vec![pdf.clone()], mode: SplitMode::EveryN { pages: 1 }.into(), output_location: location(&root, "split") })))));
+        outputs.extend(named(&mut naming, "extract_from_pdf", image_pdf.clone(), rerunnable(&mut reruns, "extract_from_pdf", || assert_success("extract images from pdf", extract_from_pdf(RunEvents::silent(), extract_request(vec![image_pdf.clone()], ExtractMode::Images, None, location(&root, "extract images")))))));
+        outputs.extend(named(&mut naming, "ocr_pdf", scan.clone(), rerunnable(&mut reruns, "ocr_pdf", || assert_ocr_adapter("ocr", run_ocr_pdf(RunEvents::silent(), OcrRequest { paths: vec![scan.clone()], page_range: None, mode: "text".into(), force: false, languages: vec!["eng".into()], output_location: location(&root, "ocr"), language_overrides: Default::default() }, no_packs())))));
+        outputs.extend(named(&mut naming, "extract_pdf_pages", pdf.clone(), rerunnable(&mut reruns, "extract_pdf_pages", || assert_success("extract pages", extract_pdf_pages(RunEvents::silent(), PageSelectionRequest { paths: vec![pdf.clone()], pages: vec![], page_ranges: Some("1".into()), output_location: location(&root, "extract pages") })))));
         // One mixed batch, as the Compress Files view sends it: a PDF and each supported image format.
         let compress_photo_jpeg = root.join("compress-photo.jpg"); write_jpeg(&compress_photo_jpeg, &photo_rgb(320, 240, 21), 100, None, false);
         let compress_photo_png = root.join("compress-photo.png"); write_compress_png(&compress_photo_png, &photo_rgba(160, 120, 5), false);
         let compress_photo_webp = root.join("compress-photo.webp"); write_webp(&compress_photo_webp, &photo_rgba(240, 180, 85).to_rgba8(), true, 0, false);
         let compress_batch = vec![compressible_pdf.clone(), compress_photo_jpeg, compress_photo_png, compress_photo_webp];
         let compress_payload = serde_json::json!({ "paths": compress_batch.clone(), "level": "medium", "stripExif": false, "outputLocation": location(&root, "compress files") });
-        let compress_outcomes = tauri::async_runtime::block_on(compress_files(RunEvents::silent(), serde_json::from_value::<CompressFilesRequest>(compress_payload).expect("Compress Files view payload for compress_files")));
+        let compress_outcomes = rerunnable_outcomes(&mut reruns, "compress_files", move || tauri::async_runtime::block_on(compress_files(RunEvents::silent(), serde_json::from_value::<CompressFilesRequest>(compress_payload.clone()).expect("Compress Files view payload for compress_files"))));
         assert_eq!(compress_outcomes.iter().map(|outcome| outcome.input_path.clone()).collect::<Vec<_>>(), compress_batch, "compress files returns one outcome per input, in order");
         for outcome in compress_outcomes {
             assert!(matches!(outcome.state, OutcomeState::Succeeded { .. }), "compress files {}: {:?}", outcome.input_path.display(), outcome.state);
@@ -5706,10 +5766,10 @@ mod command_tests {
             assert!(outcome.output_paths()[0].is_file(), "compress files reported missing output {}", outcome.output_paths()[0].display());
             outputs.extend(named(&mut naming, "compress_files", outcome.input_path.clone(), outcome.output_paths().to_vec()));
         }
-        outputs.extend(named(&mut naming, "rotate_pdf", pdf.clone(), assert_success("rotate pdf", rotate_pdf(RunEvents::silent(), RotatePdfRequest { paths: vec![pdf.clone()], degrees: 90, pages: Some(vec![1]), output_location: location(&root, "rotate pdf") }))));
-        outputs.extend(named(&mut naming, "repair_pdf", pdf.clone(), assert_success("repair pdf", repair_pdf(RunEvents::silent(), RepairPdfRequest { paths: vec![pdf.clone()], output_location: location(&root, "repair pdf") }))));
-        outputs.extend(named(&mut naming, "redact_pdf", pdf.clone(), assert_success("redact pdf", redact_pdf(RunEvents::silent(), RedactPdfRequest { paths: vec![pdf.clone()], rectangle: PdfRect { x: 40.0, y: 650.0, width: 220.0, height: 60.0 }, scope: PageScope::All, output_location: location(&root, "redact pdf") }))));
-        outputs.extend(named(&mut naming, "compare_pdfs", pdf.clone(), assert_aggregate_success("compare pdfs", &[pdf.clone(), pdf_two.clone()], run_compare_pdfs(&ComparePdfsRequest { paths: vec![pdf.clone(), pdf_two.clone()], output_location: location(&root, "compare pdfs"), output_path: None }))));
+        outputs.extend(named(&mut naming, "rotate_pdf", pdf.clone(), rerunnable(&mut reruns, "rotate_pdf", || assert_success("rotate pdf", rotate_pdf(RunEvents::silent(), RotatePdfRequest { paths: vec![pdf.clone()], degrees: 90, pages: Some(vec![1]), output_location: location(&root, "rotate pdf") })))));
+        outputs.extend(named(&mut naming, "repair_pdf", pdf.clone(), rerunnable(&mut reruns, "repair_pdf", || assert_success("repair pdf", repair_pdf(RunEvents::silent(), RepairPdfRequest { paths: vec![pdf.clone()], output_location: location(&root, "repair pdf") })))));
+        outputs.extend(named(&mut naming, "redact_pdf", pdf.clone(), rerunnable(&mut reruns, "redact_pdf", || assert_success("redact pdf", redact_pdf(RunEvents::silent(), RedactPdfRequest { paths: vec![pdf.clone()], rectangle: PdfRect { x: 40.0, y: 650.0, width: 220.0, height: 60.0 }, scope: PageScope::All, output_location: location(&root, "redact pdf") })))));
+        outputs.extend(named(&mut naming, "compare_pdfs", pdf.clone(), rerunnable(&mut reruns, "compare_pdfs", || assert_aggregate_success("compare pdfs", &[pdf.clone(), pdf_two.clone()], run_compare_pdfs(&ComparePdfsRequest { paths: vec![pdf.clone(), pdf_two.clone()], output_location: location(&root, "compare pdfs"), output_path: None })))));
         let entries_before_inspection = std::fs::read_dir(&root).unwrap().count();
         let privacy_reports = tauri::async_runtime::block_on(inspect_pdf_privacy(RunEvents::silent(), privacy::PrivacyRequest { paths: vec![pdf.clone(), pdf_two.clone()], passwords: Default::default() }));
         assert_eq!(privacy_reports.iter().map(|outcome| outcome.input_path.clone()).collect::<Vec<_>>(), [pdf.clone(), pdf_two.clone()]);
@@ -5724,18 +5784,18 @@ mod command_tests {
         let current = tauri::async_runtime::block_on(read_pdf_properties(RunEvents::silent(), properties::ReadPropertiesRequest { paths: vec![pdf.clone()], passwords: Default::default() }));
         assert!(current[0].error().is_none() && current[0].output_paths().is_empty(), "reading properties saves nothing: {:?}", current[0]);
         let edit_request = serde_json::from_value::<properties::EditPropertiesRequest>(serde_json::json!({ "paths": [pdf.clone()], "patch": { "title": { "action": "set", "value": "Sweep title" }, "author": { "action": "clear" }, "creationDate": { "action": "set", "value": "2026-02-28T09:00:00+05:30" }, "modificationDate": { "action": "clear" } }, "outputLocation": location(&root, "edit pdf properties") })).expect("Edit Properties view payload");
-        outputs.extend(named(&mut naming, "edit_pdf_properties", pdf.clone(), assert_success("edit pdf properties", edit_pdf_properties(RunEvents::silent(), edit_request))));
+        outputs.extend(named(&mut naming, "edit_pdf_properties", pdf.clone(), rerunnable(&mut reruns, "edit_pdf_properties", move || assert_success("edit pdf properties", edit_pdf_properties(RunEvents::silent(), edit_request.clone())))));
         let pdf_bytes = std::fs::read(&pdf).unwrap();
         let reports = privacy_reports.iter().map(|outcome| serde_json::json!({ "inputPath": outcome.input_path, "report": serde_json::from_str::<serde_json::Value>(&outcome.detail).unwrap() })).collect::<Vec<_>>();
         let save_request = serde_json::from_value::<privacy::SaveReportsRequest>(serde_json::json!({ "reports": reports, "format": "json", "outputLocation": location(&root, "privacy reports") })).expect("Privacy Check save payload");
-        let saved_reports = tauri::async_runtime::block_on(save_privacy_reports(save_request));
+        let saved_reports = rerunnable_outcomes(&mut reruns, "inspect_pdf_privacy", move || tauri::async_runtime::block_on(save_privacy_reports(save_request.clone())));
         let saved_names = saved_reports.iter().map(|outcome| outcome.output_paths().first().and_then(|path| path.file_name()).map(|name| name.to_string_lossy().into_owned())).collect::<Vec<_>>();
         let stems = [&pdf, &pdf_two].map(|path| Some(format!("{}-details.json", path.file_stem().unwrap().to_string_lossy())));
         assert_eq!(saved_names, stems, "privacy reports save as one -details file per PDF");
         assert_eq!(std::fs::read(&pdf).unwrap(), pdf_bytes, "saving a report must not touch its PDF");
-        outputs.extend(named(&mut naming, "convert_images", image.clone(), assert_success("convert", convert_images(RunEvents::silent(), ConvertImagesRequest { paths: vec![image.clone()], format: "jpg".into(), tiff_compression: None, output_location: location(&root, "convert") }))));
-        outputs.extend(named(&mut naming, "export_image_edit_stack", image.clone(), assert_success("edit stack", export_image_edit_stack(RunEvents::silent(), ImageEditStackRequest { paths: vec![image.clone()], steps: ImageEditSteps { crop: Some(CropStep { x: 0, y: 0, width: 0, height: 0, mode: "aspectRatio".into(), aspect_width: 4, aspect_height: 5, anchor: "center".into() }), resize: Some(ResizeStep { width: 0, height: 0, mode: "longestSide".into(), resampling: "lanczos".into(), keep_aspect_ratio: true, percentage: 100, longest_side: 64 }), rotate: Some(RotateStep { degrees: 90, flip: "horizontal".into() }), tone: Some(ToneStep { brightness: 10, contrast: 0.0, saturation: -20.0, exposure: 0.0 }), watermark: Some(WatermarkOptions { text: Some("TEST".into()), logo_path: None, size: Some(0.3), opacity: 70, color: Some("#FFFFFF".into()), position: Some(WatermarkPosition::Anchor { anchor_x: 1.0, anchor_y: 1.0 }), rotation: -8.0 }), metadata: Some(RemoveMetadataStep {}) }, format: None, output_location: location(&root, "edit stack") }))));
-        let icon_outputs = named(&mut naming, "generate_icon_set", image.clone(), assert_success("icons", generate_icon_set(RunEvents::silent(), IconSetRequest { paths: vec![image.clone()], platforms: vec![IconPlatform { preset: "favicon".into(), sizes: vec![16, 32, 48, 64, 128, 256], containers: None }], square_rule: SquareRule::Pad, output_location: location(&root, "icons") })));
+        outputs.extend(named(&mut naming, "convert_images", image.clone(), rerunnable(&mut reruns, "convert_images", || assert_success("convert", convert_images(RunEvents::silent(), ConvertImagesRequest { paths: vec![image.clone()], format: "jpg".into(), tiff_compression: None, output_location: location(&root, "convert") })))));
+        outputs.extend(named(&mut naming, "export_image_edit_stack", image.clone(), rerunnable(&mut reruns, "export_image_edit_stack", || assert_success("edit stack", export_image_edit_stack(RunEvents::silent(), ImageEditStackRequest { paths: vec![image.clone()], steps: ImageEditSteps { crop: Some(CropStep { x: 0, y: 0, width: 0, height: 0, mode: "aspectRatio".into(), aspect_width: 4, aspect_height: 5, anchor: "center".into() }), resize: Some(ResizeStep { width: 0, height: 0, mode: "longestSide".into(), resampling: "lanczos".into(), keep_aspect_ratio: true, percentage: 100, longest_side: 64 }), rotate: Some(RotateStep { degrees: 90, flip: "horizontal".into() }), tone: Some(ToneStep { brightness: 10, contrast: 0.0, saturation: -20.0, exposure: 0.0 }), watermark: Some(WatermarkOptions { text: Some("TEST".into()), logo_path: None, size: Some(0.3), opacity: 70, color: Some("#FFFFFF".into()), position: Some(WatermarkPosition::Anchor { anchor_x: 1.0, anchor_y: 1.0 }), rotation: -8.0 }), metadata: Some(RemoveMetadataStep {}) }, format: None, output_location: location(&root, "edit stack") })))));
+        let icon_outputs = named(&mut naming, "generate_icon_set", image.clone(), rerunnable(&mut reruns, "generate_icon_set", || assert_success("icons", generate_icon_set(RunEvents::silent(), IconSetRequest { paths: vec![image.clone()], platforms: vec![IconPlatform { preset: "favicon".into(), sizes: vec![16, 32, 48, 64, 128, 256], containers: None }], square_rule: SquareRule::Pad, output_location: location(&root, "icons") }))));
         assert_eq!(icon_outputs.len(), 1, "an icon set is one folder per master");
         assert_eq!(std::fs::read_dir(&icon_outputs[0]).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>(), ["web"]);
         assert_eq!(std::fs::read_dir(icon_outputs[0].join("web")).unwrap().count(), 7, "the Website preset saves its six sizes and favicon.ico");
@@ -5763,8 +5823,8 @@ mod command_tests {
         let cropped_icon = image::open(cropped[0].output_paths()[0].join("custom/custom-48.png")).unwrap().to_rgba8();
         assert_eq!(cropped_icon, image::imageops::crop_imm(&wide, 24, 0, 48, 48).to_image(), "centre-crop keeps the centred 48 px square");
         assert_eq!(std::fs::read(&wide_master).unwrap(), wide_bytes);
-        outputs.extend(named(&mut naming, "create_gif", image.clone(), assert_aggregate_success("create gif", &[image.clone(), image_two.clone()], run_create_gif(&GifCreateRequest { paths: vec![image.clone(), image_two.clone()], frame_delay_ms: 100, loop_forever: true, frame_delay_overrides: Vec::new(), output_location: location(&root, "create gif"), output_path: None }))));
-        outputs.extend(named(&mut naming, "extract_gif_frames", animated.clone(), assert_success("extract gif", extract_gif_frames(RunEvents::silent(), GifExtractRequest { paths: vec![animated.clone()], output_location: location(&root, "extract gif") }))));
+        outputs.extend(named(&mut naming, "create_gif", image.clone(), rerunnable(&mut reruns, "create_gif", || assert_aggregate_success("create gif", &[image.clone(), image_two.clone()], run_create_gif(&GifCreateRequest { paths: vec![image.clone(), image_two.clone()], frame_delay_ms: 100, loop_forever: true, frame_delay_overrides: Vec::new(), output_location: location(&root, "create gif"), output_path: None })))));
+        outputs.extend(named(&mut naming, "extract_gif_frames", animated.clone(), rerunnable(&mut reruns, "extract_gif_frames", || assert_success("extract gif", extract_gif_frames(RunEvents::silent(), GifExtractRequest { paths: vec![animated.clone()], output_location: location(&root, "extract gif") })))));
         let image_plan = ImageEditPlan {
             edits: vec![
                 ImageEdit::Resize { width: 128, height: 128, mode: "exact".into(), percentage: 100, longest_side: 128, resampling: "lanczos".into(), keep_aspect_ratio: false },
@@ -5778,7 +5838,7 @@ mod command_tests {
         assert_eq!((image_preview.width, image_preview.height), (72, 128), "composed image preview must reflect the complete edit plan");
         let preview_bytes = STANDARD.decode(image_preview.data_url.split_once(',').expect("preview must contain a data URL payload").1).unwrap();
         let preview_pixels = image::load_from_memory(&preview_bytes).unwrap().to_rgba8();
-        let composed_image_outputs = assert_success("composed image editor", export_image_edit_plan(RunEvents::silent(), ImageEditExportRequest { paths: vec![image.clone()], plan: image_plan }));
+        let composed_image_outputs = rerunnable(&mut reruns, "export_image_edit_plan", { let image = &image; move || assert_success("composed image editor", export_image_edit_plan(RunEvents::silent(), ImageEditExportRequest { paths: vec![image.clone()], plan: image_plan.clone() })) });
         let exported_pixels = image::open(&composed_image_outputs[0]).unwrap().to_rgba8();
         assert_eq!(exported_pixels.dimensions(), preview_pixels.dimensions(), "exported image dimensions must match the verified edit preview");
         let differing_pixels = exported_pixels.pixels().zip(preview_pixels.pixels()).enumerate()
@@ -5794,7 +5854,7 @@ mod command_tests {
         let lossy_image_preview = inspect_image_edit_preview(ImageEditPreviewRequest { path: lossy_image.clone(), plan: lossy_image_plan.clone() }).expect("lossy image preview should be available");
         let lossy_preview_bytes = STANDARD.decode(lossy_image_preview.data_url.split_once(',').expect("lossy preview must contain a data URL payload").1).unwrap();
         let lossy_preview_pixels = image::load_from_memory(&lossy_preview_bytes).unwrap().to_rgba8();
-        let lossy_image_outputs = assert_success("lossy composed image editor", export_image_edit_plan(RunEvents::silent(), ImageEditExportRequest { paths: vec![lossy_image.clone()], plan: lossy_image_plan }));
+        let lossy_image_outputs = rerunnable(&mut reruns, "export_image_edit_plan", { let lossy_image = &lossy_image; move || assert_success("lossy composed image editor", export_image_edit_plan(RunEvents::silent(), ImageEditExportRequest { paths: vec![lossy_image.clone()], plan: lossy_image_plan.clone() })) });
         let lossy_export_pixels = image::open(&lossy_image_outputs[0]).unwrap().to_rgba8();
         assert_eq!(lossy_export_pixels.dimensions(), lossy_preview_pixels.dimensions(), "lossy export dimensions must match the verified edit preview");
         let lossy_differing_pixels = lossy_export_pixels.pixels().zip(lossy_preview_pixels.pixels()).enumerate()
@@ -5803,9 +5863,9 @@ mod command_tests {
             .collect::<Vec<_>>();
         assert!(lossy_differing_pixels.is_empty(), "lossy image export pixels must match the verified edit preview; first differences: {lossy_differing_pixels:?}");
         outputs.extend(named(&mut naming, "export_image_edit_plan", lossy_image.clone(), lossy_image_outputs));
-        outputs.extend(named(&mut naming, "process_tiff_pages", tiff.clone(), assert_aggregate_success("tiff", &[tiff.clone()], run_combine_tiff_pages(&TiffRequest { mode: TiffMode::Combine, paths: vec![tiff.clone()], pages: None, output_location: location(&root, "tiff"), output_path: None, compression: Default::default() }))));
-        outputs.extend(named(&mut naming, "blur_faces", image.clone(), assert_vision_adapter("face blur", blur_faces(RunEvents::silent(), VisionRequest { paths: vec![image.clone()], output_location: location(&root, "face blur") }))));
-        outputs.extend(named(&mut naming, "remove_image_background", image.clone(), assert_vision_adapter("background removal", remove_image_background(RunEvents::silent(), VisionRequest { paths: vec![image.clone()], output_location: location(&root, "background removal") }))));
+        outputs.extend(named(&mut naming, "process_tiff_pages", tiff.clone(), rerunnable(&mut reruns, "process_tiff_pages", || assert_aggregate_success("tiff", &[tiff.clone()], run_combine_tiff_pages(&TiffRequest { mode: TiffMode::Combine, paths: vec![tiff.clone()], pages: None, output_location: location(&root, "tiff"), output_path: None, compression: Default::default() })))));
+        outputs.extend(named(&mut naming, "blur_faces", image.clone(), rerunnable(&mut reruns, "blur_faces", || assert_vision_adapter("face blur", blur_faces(RunEvents::silent(), VisionRequest { paths: vec![image.clone()], output_location: location(&root, "face blur") })))));
+        outputs.extend(named(&mut naming, "remove_image_background", image.clone(), rerunnable(&mut reruns, "remove_image_background", || assert_vision_adapter("background removal", remove_image_background(RunEvents::silent(), VisionRequest { paths: vec![image.clone()], output_location: location(&root, "background removal") })))));
         let docx = root.join("document.docx");
         std::fs::write(&docx, test_minimal_ooxml_package("docx")).unwrap();
         let docx_bytes = std::fs::read(&docx).unwrap();
@@ -5825,6 +5885,8 @@ mod command_tests {
         assert_eq!(std::fs::read(&rich_text).unwrap(), rich_text_bytes, "native E2E commands must not modify their RTF input");
         assert_eq!(std::fs::read(&table).unwrap(), table_bytes, "native E2E commands must not modify their CSV input");
         assert!(!outputs.is_empty(), "native E2E matrix must exercise every producing command");
+        assert_reruns_only_add(&root, &reruns);
+        drop(reruns);
         if std::env::var_os("TOOLBOX_KEEP_NATIVE_E2E").is_none() {
             let _ = std::fs::remove_dir_all(root);
         } else {
@@ -6049,6 +6111,28 @@ mod command_tests {
             assert_eq!(&std::fs::read(source).unwrap(), original, "{} stays untouched", source.display());
         }
         assert_eq!(std::fs::read_dir(&root).unwrap().filter(|entry| entry.as_ref().unwrap().path().is_file()).count(), sources.len(), "nothing is written next to the originals");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn converting_same_stem_inputs_to_one_format_keeps_both_outputs() {
+        let root = sandbox("convert-same-stem");
+        let red = root.join("a.png");
+        let blue = root.join("a.webp");
+        image::RgbImage::from_pixel(32, 24, image::Rgb([230, 20, 20])).save(&red).unwrap();
+        image::RgbImage::from_pixel(32, 24, image::Rgb([20, 20, 230])).save(&blue).unwrap();
+        let originals = [std::fs::read(&red).unwrap(), std::fs::read(&blue).unwrap()];
+        let folder = root.join("out");
+        let outcomes = convert_batch(&[red.clone(), blue.clone()], "jpg", location(&root, "out"));
+        assert_eq!(outcomes.iter().map(|outcome| outcome.output_paths().to_vec()).collect::<Vec<_>>(), [vec![folder.join("a-converted.jpg")], vec![folder.join("a-converted-1.jpg")]]);
+        for (output, expected) in [("a-converted.jpg", [230, 20, 20]), ("a-converted-1.jpg", [20, 20, 230])] {
+            let bytes = std::fs::read(folder.join(output)).unwrap();
+            assert_eq!(decoded_as(&bytes, "jpg"), (32, 24));
+            let centre = image::load_from_memory(&bytes).unwrap().to_rgb8().get_pixel(16, 12).0;
+            assert!(centre.iter().zip(expected).all(|(got, want)| got.abs_diff(want) <= 12), "{output} holds {expected:?}, found {centre:?}");
+        }
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2, "both conversions are kept");
+        assert_eq!([std::fs::read(&red).unwrap(), std::fs::read(&blue).unwrap()], originals, "originals stay untouched");
         let _ = std::fs::remove_dir_all(root);
     }
 
