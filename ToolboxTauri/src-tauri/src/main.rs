@@ -5771,7 +5771,7 @@ mod command_tests {
         outputs.extend(named(&mut naming, "redact_pdf", pdf.clone(), rerunnable(&mut reruns, "redact_pdf", || assert_success("redact pdf", redact_pdf(RunEvents::silent(), RedactPdfRequest { paths: vec![pdf.clone()], rectangle: PdfRect { x: 40.0, y: 650.0, width: 220.0, height: 60.0 }, scope: PageScope::All, output_location: location(&root, "redact pdf") })))));
         outputs.extend(named(&mut naming, "compare_pdfs", pdf.clone(), rerunnable(&mut reruns, "compare_pdfs", || assert_aggregate_success("compare pdfs", &[pdf.clone(), pdf_two.clone()], run_compare_pdfs(&ComparePdfsRequest { paths: vec![pdf.clone(), pdf_two.clone()], output_location: location(&root, "compare pdfs"), output_path: None })))));
         let entries_before_inspection = std::fs::read_dir(&root).unwrap().count();
-        let privacy_reports = tauri::async_runtime::block_on(inspect_pdf_privacy(RunEvents::silent(), privacy::PrivacyRequest { paths: vec![pdf.clone(), pdf_two.clone()], passwords: Default::default() }));
+        let privacy_reports = rerunnable_outcomes(&mut reruns, "inspect_pdf_privacy", || tauri::async_runtime::block_on(inspect_pdf_privacy(RunEvents::silent(), privacy::PrivacyRequest { paths: vec![pdf.clone(), pdf_two.clone()], passwords: Default::default() })));
         assert_eq!(privacy_reports.iter().map(|outcome| outcome.input_path.clone()).collect::<Vec<_>>(), [pdf.clone(), pdf_two.clone()]);
         for (outcome, pages) in privacy_reports.iter().zip([2, 1]) {
             assert!(outcome.error().is_none(), "privacy check failed: {:?}", outcome.error());
@@ -5869,7 +5869,7 @@ mod command_tests {
         let docx = root.join("document.docx");
         std::fs::write(&docx, test_minimal_ooxml_package("docx")).unwrap();
         let docx_bytes = std::fs::read(&docx).unwrap();
-        let locked_docx = assert_success("lock word", protect_files(RunEvents::silent(), PasswordRequest { paths: vec![docx.clone()], password: crate::kit::TEST_PASSWORD.into(), password_overrides: Default::default(), output_location: location(&root, "lock word") }));
+        let locked_docx = rerunnable(&mut reruns, "protect_files", { let docx = docx.clone(); let root = &root; move || assert_success("lock word", protect_files(RunEvents::silent(), PasswordRequest { paths: vec![docx.clone()], password: crate::kit::TEST_PASSWORD.into(), password_overrides: Default::default(), output_location: location(root, "lock word") })) });
         assert_eq!(locked_docx[0].file_name().and_then(|name| name.to_str()), Some("document-protected.docx"));
         assert_eq!(std::fs::read(&docx).unwrap(), docx_bytes, "native E2E commands must not modify their Word input");
         assert_outputs_use_declared_suffixes(&naming);
