@@ -547,6 +547,21 @@ pub fn publish_within_time(publish: impl FnOnce() -> io::Result<PathBuf>) -> io:
     Ok(path)
 }
 
+/// Removes outputs an unfinished output set published. Once the job on this thread was
+/// stopped, the runner has reported its saved outputs, so they are kept. The lock makes
+/// a stop either see these outputs gone or keep them all.
+pub fn withdraw_published(paths: &[PathBuf]) {
+    if paths.is_empty() { return; }
+    let Some(clock) = CLOCK.with(|clock| clock.borrow().clone()) else {
+        for path in paths { let _ = std::fs::remove_file(path); }
+        return;
+    };
+    let mut published = clock.published.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(saved) = published.as_mut() else { return };
+    saved.retain(|path| !paths.contains(path));
+    for path in paths { let _ = std::fs::remove_file(path); }
+}
+
 // A thread cannot be killed, so a stopped job runs on detached while its helpers are terminated and every later publish is refused.
 fn run_timed<F>(input: PathBuf, max_duration: Duration, remedy: PageRemedy, cancel: &CancelFlag, job: F) -> JobOutcome
 where
@@ -1059,6 +1074,58 @@ mod tests {
         }
         assert!(late_result.recv().unwrap().is_err(), "a publish after the limit is refused");
         assert!(!late.exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_output_set_failing_after_the_time_limit_keeps_the_parts_reported_as_saved() {
+        use crate::kit::common::{OutputLocation, OutputNaming, OutputSet};
+        let root = sandbox("timed-set");
+        let input = root.join("slow.pdf");
+        std::fs::write(&input, b"%PDF-1.7\n").unwrap();
+        let (ended_sender, ended) = mpsc::channel();
+        let limits = ToolLimits { max_duration: Duration::from_millis(100), ..small() };
+        let outcome = limits.run_each(input.clone(), &CancelFlag::default(), move |input| {
+            let mut set = OutputSet::new();
+            let part = |suffix: &str| {
+                let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, suffix, "pdf").unwrap();
+                std::fs::write(reservation.path(), b"part").unwrap();
+                reservation
+            };
+            set.publish(part("-part-1")).unwrap();
+            std::thread::sleep(Duration::from_millis(400));
+            let late = set.publish(part("-part-2"));
+            drop(set);
+            let _ = ended_sender.send(late.is_err());
+            JobOutcome::failure(input, ToolError::processing("a later part failed"))
+        });
+
+        assert_eq!(outcome.output_paths(), [root.join("slow-part-1.pdf")]);
+        assert_eq!(outcome.error().unwrap().kind, ErrorKind::LimitExceeded { limit: LimitKind::Time });
+        assert!(ended.recv().unwrap(), "the part after the limit is refused");
+        assert_eq!(std::fs::read(root.join("slow-part-1.pdf")).unwrap(), b"part", "the saved part survives the failed set");
+        assert!(!root.join("slow-part-2.pdf").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn an_output_set_failing_within_the_time_limit_is_removed_and_not_reported() {
+        use crate::kit::common::{OutputLocation, OutputNaming, OutputSet};
+        let root = sandbox("failed-set");
+        let input = root.join("quick.pdf");
+        std::fs::write(&input, b"%PDF-1.7\n").unwrap();
+        let outcome = small().run_each(input.clone(), &CancelFlag::default(), move |input| {
+            let mut set = OutputSet::new();
+            let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, "-part-1", "pdf").unwrap();
+            std::fs::write(reservation.path(), b"part").unwrap();
+            set.publish(reservation).unwrap();
+            drop(set);
+            JobOutcome::failure(input, ToolError::processing("a later part failed"))
+        });
+
+        assert!(outcome.output_paths().is_empty());
+        assert_eq!(outcome.error().unwrap().message, "a later part failed");
+        assert!(!root.join("quick-part-1.pdf").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 

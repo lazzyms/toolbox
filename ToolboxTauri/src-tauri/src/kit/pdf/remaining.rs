@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::kit::common::limits::{self, bytes_label, duration_label, StoppableHelper};
-use crate::kit::common::{renamed_warning, FolderReservation, JobOutcome, OutputLocation, OutputNaming, OutputReservation};
+use crate::kit::common::{renamed_warning, FolderReservation, JobOutcome, OutputLocation, OutputNaming, OutputReservation, OutputSet};
 use crate::kit::compress::NO_SAVINGS;
 use crate::kit::contracts::{JpegColour, LimitKind, OutcomePointer, OutcomeWarning, SkipCode, SkipReason, ToolError, WarningKind};
 use crate::kit::images::source::{self, ImageFamily};
@@ -528,22 +528,14 @@ fn write_split_spans(input: &Path, qpdf: &Path, workspace: &Path, spans: Vec<Spl
 }
 
 fn materialize_split_outputs(input: &Path, location: &OutputLocation, generated: &[(String, PathBuf)]) -> Result<Vec<PathBuf>, JobOutcome> {
-    let mut outputs = Vec::with_capacity(generated.len());
+    let failed = |error: String| JobOutcome::failure(input.to_path_buf(), ToolError::processing(error));
+    let mut set = OutputSet::new();
     for (suffix, source) in generated {
-        let reservation = match OutputNaming::reserve_destination(input, location, suffix, "pdf") {
-            Ok(reservation) => reservation,
-            Err(error) => return Err(JobOutcome::failure_with_outputs(input.to_path_buf(), outputs, ToolError::processing(format!("Could not reserve split output: {error}")))),
-        };
-        if let Err(error) = copy_into_reservation(source, reservation.path()) {
-            return Err(JobOutcome::failure_with_outputs(input.to_path_buf(), outputs, ToolError::processing(format!("Could not move split output: {error}"))));
-        }
-        let destination = match reservation.publish() {
-            Ok(path) => path,
-            Err(error) => return Err(JobOutcome::failure_with_outputs(input.to_path_buf(), outputs, ToolError::processing(format!("Could not publish split output: {error}")))),
-        };
-        outputs.push(destination);
+        let reservation = OutputNaming::reserve_destination(input, location, suffix, "pdf").map_err(|error| failed(format!("Could not reserve split output: {error}")))?;
+        copy_into_reservation(source, reservation.path()).map_err(|error| failed(format!("Could not move split output: {error}")))?;
+        set.publish(reservation).map_err(|error| failed(format!("Could not publish split output: {error}")))?;
     }
-    Ok(outputs)
+    Ok(set.finish())
 }
 
 fn copy_into_reservation(source: &Path, destination: &Path) -> io::Result<()> {
@@ -710,31 +702,31 @@ fn render_selected_pages(renderer: &PathBuf, input: &PathBuf, prefix: &Path, dpi
 }
 
 fn materialize_rendered_images(input: &Path, location: &OutputLocation, generated: &[(u32, PathBuf)], format: OutputFormat, page_digits: usize) -> JobOutcome {
-    let mut outputs = Vec::with_capacity(generated.len());
+    let mut set = OutputSet::new();
     let mut renamed = Vec::new();
     let stem = input.file_stem().map(|value| value.to_string_lossy().into_owned()).unwrap_or_default();
     for (page, source) in generated {
         let bytes = match encode_rendered_page(source, format) {
             Ok(bytes) => bytes,
-            Err(error) => return JobOutcome::failure_with_outputs(input.to_path_buf(), outputs, ToolError::processing(error)),
+            Err(error) => return JobOutcome::failure(input.to_path_buf(), ToolError::processing(error)),
         };
         let suffix = format!("-page-{page:0page_digits$}");
         let reservation = match OutputNaming::reserve_destination(input, location, &suffix, format.extension()) {
             Ok(reservation) => reservation,
-            Err(error) => return JobOutcome::failure_with_outputs(input.to_path_buf(), outputs, ToolError::processing(format!("Could not reserve PDF image output: {error}"))),
+            Err(error) => return JobOutcome::failure(input.to_path_buf(), ToolError::processing(format!("Could not reserve PDF image output: {error}"))),
         };
         if let Err(error) = fs::write(reservation.path(), bytes) {
-            return JobOutcome::failure_with_outputs(input.to_path_buf(), outputs, ToolError::processing(format!("Could not write rendered PDF image: {error}")));
+            return JobOutcome::failure(input.to_path_buf(), ToolError::processing(format!("Could not write rendered PDF image: {error}")));
         }
-        let destination = match reservation.publish() {
+        let destination = match set.publish(reservation) {
             Ok(path) => path,
-            Err(error) => return JobOutcome::failure_with_outputs(input.to_path_buf(), outputs, ToolError::processing(format!("Could not publish rendered PDF image: {error}"))),
+            Err(error) => return JobOutcome::failure(input.to_path_buf(), ToolError::processing(format!("Could not publish rendered PDF image: {error}"))),
         };
         let chosen_name = format!("{stem}{suffix}.{}", format.extension());
         let final_name = destination.file_name().map(|value| value.to_string_lossy().into_owned()).unwrap_or_default();
         if final_name != chosen_name { renamed.push(renamed_warning(chosen_name, final_name)); }
-        outputs.push(destination);
     }
+    let outputs = set.finish();
     let pages = generated.iter().map(|(page, _)| *page).collect::<Vec<_>>();
     let detail = format!("{} {}, {}", outputs.len(), if outputs.len() == 1 { "image" } else { "images" }, describe_pages(&pages));
     renamed.into_iter().fold(JobOutcome::succeeded(input.to_path_buf(), outputs, detail), JobOutcome::with_warning)
@@ -2891,7 +2883,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rendered_image_materialization_reports_outputs_published_before_a_later_invalid_file() {
+    fn pdf_to_images_removes_the_pages_it_published_when_a_later_page_fails() {
         let temp = split_fixture_root("rendered-partial");
         let input = temp.join("source.pdf");
         let generated = temp.join("generated");
@@ -2899,6 +2891,7 @@ pub(crate) mod tests {
         fs::create_dir_all(&generated).unwrap();
         fs::create_dir_all(&output_folder).unwrap();
         fs::write(&input, b"source").unwrap();
+        fs::write(output_folder.join("source-page-01.webp"), b"earlier run").unwrap();
         let first = generated.join("page-1.png");
         let invalid = generated.join("page-2.png");
         DynamicImage::ImageRgb8(image::RgbImage::from_pixel(4, 4, image::Rgb([255, 0, 0]))).save(&first).unwrap();
@@ -2907,15 +2900,15 @@ pub(crate) mod tests {
         let outcome = materialize_rendered_images(&input, &OutputLocation::CustomFolder(output_folder.clone()), &[(1, first), (2, invalid)], OutputFormat::WebP, 2);
 
         assert!(outcome.error().is_some());
-        assert_eq!(outcome.output_paths().len(), 1);
-        assert_eq!(outcome.output_paths()[0], output_folder.join("source-page-01.webp"));
-        assert_eq!(image::open(&outcome.output_paths()[0]).unwrap().width(), 4);
-        assert_eq!(fs::read_dir(&output_folder).unwrap().count(), 1);
+        assert!(outcome.output_paths().is_empty(), "a failed conversion reports no pages");
+        let names = fs::read_dir(&output_folder).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>();
+        assert_eq!(names, ["source-page-01.webp"], "only the earlier run's page is left");
+        assert_eq!(fs::read(output_folder.join("source-page-01.webp")).unwrap(), b"earlier run");
         fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]
-    fn split_materialization_reports_outputs_published_before_a_later_invalid_file() {
+    fn split_removes_the_parts_it_published_when_a_later_part_fails() {
         let temp = split_fixture_root("split-partial");
         let input = temp.join("source.pdf");
         let generated = temp.join("generated");
@@ -2923,6 +2916,8 @@ pub(crate) mod tests {
         fs::create_dir_all(&generated).unwrap();
         fs::create_dir_all(&output_folder).unwrap();
         fs::write(&input, b"source").unwrap();
+        fs::write(output_folder.join("source-split-0.pdf"), b"earlier run").unwrap();
+        fs::write(output_folder.join("notes.txt"), b"unrelated").unwrap();
         let first = generated.join("part-0.pdf");
         let missing = generated.join("part-1.pdf");
         fs::write(&first, b"first split").unwrap();
@@ -2930,10 +2925,12 @@ pub(crate) mod tests {
         let outcome = materialize_split_outputs(&input, &OutputLocation::CustomFolder(output_folder.clone()), &[("-split-0".to_string(), first), ("-split-1".to_string(), missing)]).unwrap_err();
 
         assert!(outcome.error().is_some());
-        assert_eq!(outcome.output_paths().len(), 1);
-        assert!(outcome.output_paths()[0].is_file());
-        assert_eq!(fs::read(&outcome.output_paths()[0]).unwrap(), b"first split");
-        assert_eq!(fs::read_dir(&output_folder).unwrap().count(), 1);
+        assert!(outcome.output_paths().is_empty(), "a failed split reports no parts");
+        let mut names = fs::read_dir(&output_folder).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(names, ["notes.txt", "source-split-0.pdf"], "the part this run published is removed and nothing hidden is left");
+        assert_eq!(fs::read(output_folder.join("source-split-0.pdf")).unwrap(), b"earlier run");
+        assert_eq!(fs::read(output_folder.join("notes.txt")).unwrap(), b"unrelated");
         fs::remove_dir_all(temp).unwrap();
     }
 

@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use crate::kit::common::{JobOutcome, OutputLocation, OutputNaming};
+use crate::kit::common::{JobOutcome, OutputLocation, OutputNaming, OutputSet};
 use crate::kit::common::watermark::{WatermarkOptions, WatermarkPlacement, WatermarkPosition};
 use crate::kit::contracts::{OutcomePointer, OutcomeWarning, SkipCode, SkipReason, ToolError, WarningKind};
 use crate::kit::images::{metadata, strip, OutputFormat};
@@ -1588,21 +1588,20 @@ pub fn tiff_split(request: &TiffRequest, input: PathBuf) -> JobOutcome {
         return JobOutcome::failure(input, error);
     }
     let width = pages.len().to_string().len().max(2);
-    let mut outputs = Vec::with_capacity(pages.len());
+    let mut set = OutputSet::new();
     for (index, page) in pages.iter().enumerate() {
         let output = match OutputNaming::reserve_destination(&input, &request.output_location, &format!("-page-{:0width$}", index + 1), "tif") {
             Ok(output) => output,
-            Err(error) => return JobOutcome::failure_with_outputs(input.clone(), outputs, ToolError::processing(format!("Could not reserve TIFF page output: {error}"))),
+            Err(error) => return JobOutcome::failure(input, ToolError::processing(format!("Could not reserve TIFF page output: {error}"))),
         };
         if let Err(error) = write_tiff_file(output.path(), std::slice::from_ref(page), request.compression) {
-            return JobOutcome::failure_with_outputs(input.clone(), outputs, ToolError::processing(format!("Could not write TIFF page: {error}")));
+            return JobOutcome::failure(input, ToolError::processing(format!("Could not write TIFF page: {error}")));
         }
-        outputs.push(match output.publish() {
-            Ok(path) => path,
-            Err(error) => return JobOutcome::failure_with_outputs(input.clone(), outputs, ToolError::processing(format!("Could not publish TIFF page: {error}"))),
-        });
+        if let Err(error) = set.publish(output) {
+            return JobOutcome::failure(input, ToolError::processing(format!("Could not publish TIFF page: {error}")));
+        }
     }
-    JobOutcome::succeeded(input, outputs, "TIFF pages saved")
+    JobOutcome::succeeded(input, set.finish(), "TIFF pages saved")
 }
 
 /// Combine mode: every chosen page goes into one TIFF, even when only one file was chosen.
