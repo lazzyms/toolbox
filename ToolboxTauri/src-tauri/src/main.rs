@@ -1995,6 +1995,32 @@ mod command_tests {
     }
 
     #[test]
+    fn tiff_split_removes_the_pages_it_published_when_a_later_page_fails_and_the_batch_continues() {
+        let root = sandbox("tiff-split-rollback");
+        let failing = root.join("scan-0042.tiff"); write_gray_tiff(&failing, &[&[1, 2], &[3, 4], &[5, 6]]);
+        let other = root.join("scan-0043.tiff"); write_gray_tiff(&other, &[&[7], &[8]]);
+        let out = location(&root, "split");
+        let OutputLocation::CustomFolder(folder) = &out else { unreachable!() };
+        let folder = folder.clone();
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("scan-0042-page-01.tif"), b"earlier run").unwrap();
+        std::fs::write(folder.join("notes.txt"), b"unrelated").unwrap();
+        crate::kit::common::publish_faults::fail_publishing_to(folder.join("scan-0042-page-03.tif"));
+
+        let outcomes = run_split_tiff_pages(&RunEvents::silent(), TiffRequest { mode: TiffMode::Split, paths: vec![failing.clone(), other.clone()], pages: None, output_location: out, output_path: None, compression: Default::default() });
+
+        assert!(outcomes[0].error().is_some(), "{:?}", outcomes[0]);
+        assert!(outcomes[0].output_paths().is_empty(), "the failed TIFF reports no pages");
+        assert!(matches!(outcomes[1].state, OutcomeState::Succeeded { .. }), "{:?}", outcomes[1]);
+        let mut written = std::fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        written.sort();
+        assert_eq!(written, ["notes.txt", "scan-0042-page-01.tif", "scan-0043-page-01.tif", "scan-0043-page-02.tif"], "only the failed run's own pages are removed");
+        assert_eq!(std::fs::read(folder.join("scan-0042-page-01.tif")).unwrap(), b"earlier run");
+        assert_eq!(std::fs::read(folder.join("notes.txt")).unwrap(), b"unrelated");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn tiff_split_batch_settles_each_file_on_its_own() {
         let root = sandbox("tiff-split-batch");
         let two = root.join("scan-0042.tiff"); write_gray_tiff(&two, &[&[1, 2], &[3, 4]]);
@@ -7127,7 +7153,7 @@ mod command_tests {
     }
 
     #[test]
-    fn convert_fails_a_tiff_at_its_unreadable_page_and_lists_the_pages_already_saved() {
+    fn convert_fails_a_tiff_at_its_unreadable_page_and_removes_the_pages_it_saved() {
         let root = sandbox("convert-tiff-bad-page");
         let sources = convert_sources(&root);
         let one_saved = root.join("fax.tif");
@@ -7137,6 +7163,8 @@ mod command_tests {
         let batch = vec![sources[0].clone(), one_saved.clone(), two_saved.clone(), sources[1].clone()];
         let originals = batch.iter().map(|path| std::fs::read(path).unwrap()).collect::<Vec<_>>();
         let folder = root.join("out");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("scan-converted-p1.webp"), b"earlier run").unwrap();
 
         let outcomes = convert_batch(&batch, "webp", location(&root, "out"));
 
@@ -7144,13 +7172,13 @@ mod command_tests {
         assert!(outcomes[0].error().is_none() && outcomes[3].error().is_none(), "the other images still convert");
         let error = outcomes[1].error().expect("the TIFF with an unreadable page fails");
         assert_eq!(error.kind, ErrorKind::Processing);
-        assert!(error.message.contains("TIFF page 2 of 3 can't be read") && error.message.ends_with("Page 1 was saved as fax-converted-p1.webp."), "{}", error.message);
-        assert_eq!(outcomes[1].output_paths(), [folder.join("fax-converted-p1.webp")], "the failed row lists the page already published");
-        assert_eq!(decoded_pixels(&folder.join("fax-converted-p1.webp"), "webp"), image::DynamicImage::ImageLuma8(image::GrayImage::from_raw(2, 2, vec![1, 2, 3, 4]).unwrap()).to_rgba8());
+        assert!(error.message.contains("TIFF page 2 of 3 can't be read") && !error.message.contains("saved"), "{}", error.message);
+        assert!(outcomes[1].output_paths().is_empty(), "the failed row lists no pages");
         let error = outcomes[2].error().expect("the TIFF with an unreadable last page fails");
-        assert!(error.message.contains("TIFF page 3 of 3 can't be read") && error.message.ends_with("Pages 1 to 2 were saved."), "{}", error.message);
-        assert_eq!(outcomes[2].output_paths(), [folder.join("scan-converted-p1.webp"), folder.join("scan-converted-p2.webp")]);
-        assert_eq!(file_names(&folder), ["a-converted.webp", "b-converted.webp", "fax-converted-p1.webp", "scan-converted-p1.webp", "scan-converted-p2.webp"], "no file is written for the unreadable page or after it");
+        assert!(error.message.contains("TIFF page 3 of 3 can't be read") && !error.message.contains("saved"), "{}", error.message);
+        assert!(outcomes[2].output_paths().is_empty());
+        assert_eq!(file_names(&folder), ["a-converted.webp", "b-converted.webp", "scan-converted-p1.webp"], "a failed TIFF leaves none of its pages");
+        assert_eq!(std::fs::read(folder.join("scan-converted-p1.webp")).unwrap(), b"earlier run", "an earlier run's page is untouched");
         for (path, original) in batch.iter().zip(&originals) { assert_eq!(&std::fs::read(path).unwrap(), original); }
         let _ = std::fs::remove_dir_all(root);
     }
