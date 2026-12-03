@@ -1,7 +1,7 @@
 # Toolbox Glossary
 
 This glossary defines the product terms Toolbox uses for its releases, its local
-vision engine, and the outputs its tools save.
+vision engine, the outputs its tools save, and the pages a user picks in a PDF.
 
 ## Release
 
@@ -48,3 +48,9 @@ _Avoid_: result, export
 **Output set**:
 Every output one original produces in a single run.
 _Avoid_: batch, outputs
+
+## Pages
+
+**Page range**:
+The pages of a PDF a user picks by typing numbers and runs, like `1-3, 5, 8-`. Pages past a PDF's last page are refused, shortened or skipped, as each tool says.
+_Avoid_: page selection, page list
