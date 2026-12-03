@@ -68,9 +68,13 @@ per-file failure isolation.
 
 GitHub Issues for `lazzyms/toolbox`, operated with `gh`. See `docs/agents/issue-tracker.md`.
 
+### Triage labels
+
+Default triage roles, each label equal to its role name (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
 ### Domain docs
 
-Single-context domain documentation in `CONTEXT.md` and `docs/adr/`. See `docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` at the root and ADRs in `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Release
 

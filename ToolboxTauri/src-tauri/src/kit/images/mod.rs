@@ -7,7 +7,7 @@ use image::codecs::png::PngEncoder;
 use image::{DynamicImage, ImageEncoder};
 use image::AnimationDecoder;
 
-use crate::kit::common::{JobOutcome, OutputLocation, OutputNaming};
+use crate::kit::common::{JobOutcome, OutputLocation, OutputNaming, OutputSet};
 use crate::kit::contracts::{OutcomeWarning, SkipCode, SkipReason, TiffCompression, ToolError, WarningKind};
 
 pub(crate) mod source;
@@ -291,9 +291,9 @@ struct ConvertPage {
 }
 
 impl ConvertPage {
-    /// Writes and publishes the converted image, adding each warning once
-    /// across the pages of a file.
-    fn write(self, input_path: &std::path::Path, mut img: DynamicImage, format: OutputFormat, output_location: &OutputLocation, warnings: &mut Vec<OutcomeWarning>) -> Result<PathBuf, String> {
+    /// Writes the converted image and publishes it into the file's output set,
+    /// adding each warning once across the pages of a file.
+    fn write(self, input_path: &std::path::Path, mut img: DynamicImage, format: OutputFormat, output_location: &OutputLocation, warnings: &mut Vec<OutcomeWarning>, set: &mut OutputSet) -> Result<PathBuf, String> {
         let mut warn = |kind: WarningKind, message: String| {
             let warning = OutcomeWarning { kind, message };
             if !warnings.contains(&warning) { warnings.push(warning); }
@@ -314,7 +314,7 @@ impl ConvertPage {
         let bytes = if format == OutputFormat::WebP && self.lossless_source { encode_lossless_webp(&img) } else { encode(&img, format, DEFAULT_QUALITY) }?;
         std::fs::write(output_path.path(), bytes).map_err(|error| format!("Write failed: {error}"))?;
         validate_encoded_output(output_path.path(), format, img.width(), img.height())?;
-        output_path.publish().map_err(|error| format!("Could not publish output: {error}"))
+        set.publish(output_path).map_err(|error| format!("Could not publish output: {error}"))
     }
 }
 
@@ -344,8 +344,9 @@ impl ImageProcessor {
         let lossless_source = !matches!(decoded.family, ImageFamily::Jpeg | ImageFamily::Heif);
         let page = ConvertPage { bits: decoded.bits_per_channel, orientation: decoded.orientation, lossless_source, suffix: "-converted".to_string() };
         let mut warnings = Vec::new();
-        match page.write(&input_path, decoded.into_first_page(), format, output_location, &mut warnings) {
-            Ok(path) => warnings.into_iter().fold(JobOutcome::succeeded(input_path, vec![path], format!("Saved as {}", format.extension())), JobOutcome::with_warning),
+        let mut set = OutputSet::new();
+        match page.write(&input_path, decoded.into_first_page(), format, output_location, &mut warnings, &mut set) {
+            Ok(_) => warnings.into_iter().fold(JobOutcome::succeeded(input_path, set.finish(), format!("Saved as {}", format.extension())), JobOutcome::with_warning),
             Err(error) => JobOutcome::failure(input_path, ToolError::processing(error)),
         }
     }
@@ -353,33 +354,26 @@ impl ImageProcessor {
     /// A TIFF is read and saved one page at a time, in page order. A
     /// multi-page TIFF makes one file per page named "-converted-p1",
     /// "-converted-p2" and so on; if a page fails, the pages already saved
-    /// stay listed on the failed result.
+    /// are removed, so the file's output set is complete or absent.
     fn convert_tiff(input_path: PathBuf, format: OutputFormat, output_location: &OutputLocation) -> JobOutcome {
         let mut tiff = match source::TiffPages::open(&input_path) {
             Ok(tiff) => tiff,
             Err(error) => return JobOutcome::failure(input_path, ToolError::processing(error)),
         };
         let total = tiff.total();
-        let mut outputs = Vec::with_capacity(total);
+        let mut set = OutputSet::new();
         let mut warnings = Vec::new();
         for index in 0..total {
             let saved = tiff.read(index).and_then(|(img, orientation)| {
                 let suffix = if total > 1 { format!("-converted-p{}", index + 1) } else { "-converted".to_string() };
                 let page = ConvertPage { bits: source::channel_bits(img.color()), orientation, lossless_source: true, suffix };
-                page.write(&input_path, img, format, output_location, &mut warnings)
+                page.write(&input_path, img, format, output_location, &mut warnings, &mut set)
             });
-            match saved {
-                Ok(path) => outputs.push(path),
-                Err(error) => {
-                    let message = match outputs.as_slice() {
-                        [] => error,
-                        [only] => format!("{error} Page 1 was saved as {}.", only.file_name().unwrap_or_default().to_string_lossy()),
-                        saved => format!("{error} Pages 1 to {} were saved.", saved.len()),
-                    };
-                    return warnings.into_iter().fold(JobOutcome::failure_with_outputs(input_path, outputs, ToolError::processing(message)), JobOutcome::with_warning);
-                }
+            if let Err(error) = saved {
+                return warnings.into_iter().fold(JobOutcome::failure(input_path, ToolError::processing(error)), JobOutcome::with_warning);
             }
         }
+        let outputs = set.finish();
         let detail = if total > 1 { format!("{total} files, one per page.") } else { format!("Saved as {}", format.extension()) };
         warnings.into_iter().fold(JobOutcome::succeeded(input_path, outputs, detail), JobOutcome::with_warning)
     }

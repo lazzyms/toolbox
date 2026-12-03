@@ -8,7 +8,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use super::tools::GifExtractRequest;
-use crate::kit::common::{JobOutcome, OutputNaming, OutputReservation};
+use crate::kit::common::{JobOutcome, OutputNaming, OutputReservation, OutputSet};
 use crate::kit::contracts::ToolError;
 
 pub const FRAME_SUFFIX: &str = "-frame";
@@ -56,15 +56,13 @@ pub fn extract(request: &GifExtractRequest, input: PathBuf) -> JobOutcome {
         return JobOutcome::failure(input, ToolError::processing(format!("Could not save the timings file: {error}")));
     }
 
-    let mut outputs = Vec::with_capacity(frame_slots.len() + 1);
+    let mut set = OutputSet::new();
     for slot in frame_slots.into_iter().chain(std::iter::once(timings_slot)) {
-        match slot.publish() {
-            Ok(path) => outputs.push(path),
-            Err(error) => {
-                return JobOutcome::failure_with_outputs(input, outputs, ToolError::processing(format!("Could not save the GIF's frames: {error}")));
-            }
+        if let Err(error) = set.publish(slot) {
+            return JobOutcome::failure(input, ToolError::processing(format!("Could not save the GIF's frames: {error}. {NOTHING_SAVED}")));
         }
     }
+    let outputs = set.finish();
     let count = frames.len();
     let pngs = if count == 1 { "1 PNG".to_string() } else { format!("{count} PNGs") };
     JobOutcome::succeeded(input, outputs, format!("{pngs}, {width} × {height}"))
@@ -318,6 +316,27 @@ mod tests {
         assert!(outcome.output_paths().is_empty());
         assert_eq!(folder.names(), ["damaged.gif"], "no frames or temporary files are left");
         assert_eq!(std::fs::read(&damaged).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_gif_whose_timings_file_fails_to_publish_leaves_none_of_its_frames_and_the_batch_continues() {
+        let folder = Folder::new("rollback");
+        let wave = folder.join("wave.gif");
+        let spin = folder.join("spin.gif");
+        write_gif(&wave, 8, DisposalMethod::Keep, &[Patch { left: 1, top: 1, width: 2, height: 2, index: 1, delay_cs: 16, dispose: DisposalMethod::Keep }]);
+        write_gif(&spin, 4, DisposalMethod::Keep, &[Patch { left: 0, top: 0, width: 2, height: 2, index: 2, delay_cs: 4, dispose: DisposalMethod::Keep }]);
+        std::fs::write(folder.join("notes.txt"), b"unrelated").unwrap();
+        crate::kit::common::publish_faults::fail_publishing_to(folder.join("wave-timings.json"));
+
+        let request = std::sync::Arc::new(GifExtractRequest { paths: vec![wave.clone(), spin.clone()], output_location: OutputLocation::AlongsideInput });
+        let outcomes = BatchRunner::run(&RunEvents::silent(), "extract_gif_frames", request.paths.clone(), &request.output_location, &request, super::super::tools::gif_extract);
+
+        let by_input = |path: &Path| outcomes.iter().find(|outcome| outcome.input_path == path).unwrap();
+        assert_eq!(by_input(&wave).error().map(|error| error.message.as_str()), Some("Could not save the GIF's frames: a forced publish failure. No frames were saved for this GIF."));
+        assert!(by_input(&wave).output_paths().is_empty(), "the failed GIF reports no frames");
+        assert!(by_input(&spin).error().is_none(), "{outcomes:?}");
+        assert_eq!(folder.names(), ["notes.txt", "spin-frame-001.png", "spin-frame-002.png", "spin-timings.json", "spin.gif", "wave.gif"], "the failed GIF leaves no frames or temporary files");
+        assert_eq!(std::fs::read(folder.join("notes.txt")).unwrap(), b"unrelated");
     }
 
     #[test]

@@ -1,4 +1,5 @@
 pub mod batch_runner;
+pub(crate) mod leftovers;
 pub mod limits;
 pub mod watermark;
 #[cfg(all(test, unix))]
@@ -31,14 +32,106 @@ impl OutputReservation {
     }
 
     pub fn publish(self) -> io::Result<PathBuf> {
-        limits::publish_within_time(|| std::fs::hard_link(&self.temporary_path, &self.path).map(|()| self.path.clone()))
+        self.publish_linking(|from, to| std::fs::hard_link(from, to))
     }
+
+    fn publish_linking(self, link: impl FnOnce(&Path, &Path) -> io::Result<()>) -> io::Result<PathBuf> {
+        limits::publish_within_time(|| {
+            match link(&self.temporary_path, &self.path) {
+                Err(error) if hard_links_unsupported(&error) => {
+                    OutputNaming::retry_while_busy(|| rename_no_replace(&self.temporary_path, &self.path))?
+                }
+                linked => linked?,
+            }
+            Ok(self.path.clone())
+        })
+    }
+}
+
+/// FAT and exFAT volumes and some network shares cannot make hard links. That
+/// reports ENOTSUP on macOS, EPERM on Linux, and ERROR_INVALID_FUNCTION or
+/// ERROR_NOT_SUPPORTED on Windows.
+fn hard_links_unsupported(error: &io::Error) -> bool {
+    let codes: &[i32] = if cfg!(target_os = "macos") {
+        &[45]
+    } else if cfg!(windows) {
+        &[1, 50]
+    } else {
+        &[1]
+    };
+    error.raw_os_error().is_some_and(|code| codes.contains(&code))
 }
 
 impl Drop for OutputReservation {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.temporary_path);
         let _ = std::fs::remove_file(&self.claim_path);
+    }
+}
+
+/// The outputs one original has published so far in a run, so its output set is
+/// complete or absent. `finish` keeps them; dropping the set unfinished (any early
+/// return on an error) removes exactly the files its own `publish` calls made,
+/// never anything else in the folder. A job stopped by its time limit or a
+/// cancel keeps what it saved, because the runner has already reported it.
+pub struct OutputSet {
+    published: Vec<PathBuf>,
+    finished: bool,
+}
+
+impl OutputSet {
+    pub fn new() -> Self {
+        Self { published: Vec::new(), finished: false }
+    }
+
+    pub fn publish(&mut self, reservation: OutputReservation) -> io::Result<PathBuf> {
+        #[cfg(test)]
+        if publish_faults::take(reservation.destination_path()) {
+            return Err(io::Error::other("a forced publish failure"));
+        }
+        let path = reservation.publish()?;
+        self.published.push(path.clone());
+        Ok(path)
+    }
+
+    pub fn finish(mut self) -> Vec<PathBuf> {
+        self.finished = true;
+        std::mem::take(&mut self.published)
+    }
+}
+
+/// Lets a test make the publish of one exact destination fail, from any thread, so a
+/// later part of an output set can fail where no real error can be arranged.
+#[cfg(test)]
+pub(crate) mod publish_faults {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    static FAILING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    pub(crate) fn fail_publishing_to(destination: PathBuf) {
+        FAILING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(destination);
+    }
+
+    pub(super) fn take(destination: &Path) -> bool {
+        let mut failing = FAILING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = failing.len();
+        failing.retain(|path| path != destination);
+        failing.len() != before
+    }
+}
+
+impl Default for OutputSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for OutputSet {
+    fn drop(&mut self) {
+        if !self.finished {
+            limits::withdraw_published(&self.published);
+        }
     }
 }
 
@@ -89,7 +182,11 @@ impl StagedFolderReservation {
 
     pub fn publish(mut self) -> io::Result<PathBuf> {
         limits::publish_within_time(|| {
-            OutputNaming::retry_while_busy(|| rename_no_replace(&self.staging_path, &self.path))?;
+            leftovers::set_hidden(&self.staging_path, false);
+            if let Err(error) = OutputNaming::retry_while_busy(|| rename_no_replace(&self.staging_path, &self.path)) {
+                leftovers::set_hidden(&self.staging_path, true);
+                return Err(error);
+            }
             self.published = true;
             Ok(self.path.clone())
         })
@@ -144,10 +241,11 @@ fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     unsupported_exclusive_rename_fallback(io::Error::last_os_error(), from, to)
 }
 
-/// A volume that cannot do an exclusive rename (some network and FUSE file
-/// systems) still gets a plain rename, which on POSIX refuses a file or a
-/// non-empty folder at `to`; only an empty folder created in the instant between
-/// the check and the rename could be replaced there.
+/// A volume that cannot do an exclusive rename (FAT, exFAT, some network and
+/// FUSE file systems) still gets a check, then a plain rename. Moving a folder
+/// that way refuses a file or a non-empty folder at `to`, but moving a file
+/// replaces a file, so something another program creates at `to` in the instant
+/// between the check and the rename could be replaced there.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn unsupported_exclusive_rename_fallback(error: io::Error, from: &Path, to: &Path) -> io::Result<()> {
     const ENOSYS: i32 = if cfg!(target_os = "macos") { 78 } else { 38 };
@@ -309,17 +407,27 @@ impl OutputNaming {
         }
     }
 
-    fn reserve_candidate(path: &Path) -> io::Result<Option<(OutputReservation, File)>> {
-        if path.exists() {
+    /// Sweeps stale leftovers beside `path`, then claims its name with an exclusive,
+    /// hidden claim file. `None` when `taken` finds the name in use or another
+    /// reservation already holds its claim.
+    fn claim_name(path: &Path, taken: fn(&Path) -> bool) -> io::Result<Option<PathBuf>> {
+        Self::sweep_leftovers_beside(path);
+        if taken(path) {
             return Ok(None);
         }
         let claim_path = Self::claim_path(path);
-        let claim = match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => claim,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        drop(claim);
+        match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
+            Ok(_) => {
+                leftovers::set_hidden(&claim_path, true);
+                Ok(Some(claim_path))
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn reserve_candidate(path: &Path) -> io::Result<Option<(OutputReservation, File)>> {
+        let Some(claim_path) = Self::claim_name(path, Path::exists)? else { return Ok(None) };
         if path.exists() {
             let _ = std::fs::remove_file(&claim_path);
             return Ok(None);
@@ -345,15 +453,7 @@ impl OutputNaming {
     }
 
     fn reserve_folder_candidate(path: &Path) -> io::Result<Option<FolderReservation>> {
-        if path.exists() {
-            return Ok(None);
-        }
-        let claim_path = Self::claim_path(path);
-        match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => drop(claim),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
-            Err(error) => return Err(error),
-        }
+        let Some(claim_path) = Self::claim_name(path, Path::exists)? else { return Ok(None) };
         let created = Self::retry_while_busy(|| std::fs::create_dir(path));
         let _ = std::fs::remove_file(&claim_path);
         match created {
@@ -368,16 +468,9 @@ impl OutputNaming {
     /// written in a hidden staging folder in the same directory (same volume, so
     /// publishing is one rename).
     fn reserve_staged_folder_candidate(path: &Path) -> io::Result<Option<StagedFolderReservation>> {
-        if std::fs::symlink_metadata(path).is_ok() {
-            return Ok(None);
-        }
-        let claim_path = Self::claim_path(path);
-        match Self::retry_while_busy(|| OpenOptions::new().write(true).create_new(true).open(&claim_path)) {
-            Ok(claim) => drop(claim),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
-            Err(error) => return Err(error),
-        }
-        if std::fs::symlink_metadata(path).is_ok() {
+        let anything_at = |path: &Path| std::fs::symlink_metadata(path).is_ok();
+        let Some(claim_path) = Self::claim_name(path, anything_at)? else { return Ok(None) };
+        if anything_at(path) {
             let _ = std::fs::remove_file(&claim_path);
             return Ok(None);
         }
@@ -401,7 +494,10 @@ impl OutputNaming {
         for attempt in 0..100 {
             let staging_path = path.with_file_name(format!(".{name}.toolbox-staging-{timestamp}-{attempt}"));
             match Self::retry_while_busy(|| std::fs::create_dir(&staging_path)) {
-                Ok(()) => return Ok(staging_path),
+                Ok(()) => {
+                    leftovers::set_hidden(&staging_path, true);
+                    return Ok(staging_path);
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
@@ -425,6 +521,12 @@ impl OutputNaming {
             }
         }
         result
+    }
+
+    fn sweep_leftovers_beside(path: &Path) {
+        if let Some(directory) = path.parent() {
+            leftovers::sweep_before_reserving(directory);
+        }
     }
 
     fn claim_path(path: &Path) -> PathBuf {
@@ -550,6 +652,72 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    fn hard_links_unsupported_error() -> io::Error {
+        // What creating a hard link on FAT or exFAT reports: ENOTSUP on macOS
+        // (measured), EPERM on Linux, ERROR_INVALID_FUNCTION on Windows.
+        let code = if cfg!(target_os = "macos") { 45 } else { 1 };
+        io::Error::from_raw_os_error(code)
+    }
+
+    fn reservation_in(name: &str) -> (PathBuf, OutputReservation) {
+        let root = std::env::temp_dir().join(format!("toolbox_output_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let input = root.join("source.txt");
+        std::fs::write(&input, b"source").unwrap();
+        let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::CustomFolder(root.clone()), "-copy", "txt").unwrap();
+        std::fs::write(reservation.path(), b"operation bytes").unwrap();
+        (root, reservation)
+    }
+
+    #[test]
+    fn publication_moves_the_output_into_place_where_hard_links_are_unsupported() {
+        let (root, reservation) = reservation_in("no_hard_links");
+        let destination = reservation.destination_path().to_path_buf();
+        let temporary = reservation.path().to_path_buf();
+        let claim = OutputNaming::claim_path(&destination);
+
+        assert_eq!(reservation.publish_linking(|_, _| Err(hard_links_unsupported_error())).unwrap(), destination);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"operation bytes");
+        assert!(!temporary.exists());
+        assert!(!claim.exists());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn publication_without_hard_links_never_replaces_a_name_taken_meanwhile() {
+        let (root, reservation) = reservation_in("no_hard_links_taken");
+        let destination = reservation.destination_path().to_path_buf();
+        let temporary = reservation.path().to_path_buf();
+        let claim = OutputNaming::claim_path(&destination);
+        std::fs::write(&destination, b"competing bytes").unwrap();
+
+        let error = reservation.publish_linking(|_, _| Err(hard_links_unsupported_error())).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{error}");
+        assert_eq!(std::fs::read(&destination).unwrap(), b"competing bytes");
+        assert!(!temporary.exists());
+        assert!(!claim.exists());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn other_hard_link_failures_fail_the_output_without_moving_it_into_place() {
+        let (root, reservation) = reservation_in("hard_link_denied");
+        let destination = reservation.destination_path().to_path_buf();
+        let temporary = reservation.path().to_path_buf();
+        let claim = OutputNaming::claim_path(&destination);
+
+        let error = reservation.publish_linking(|_, _| Err(io::Error::from(io::ErrorKind::PermissionDenied))).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!destination.exists());
+        assert!(!temporary.exists());
+        assert!(!claim.exists());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn failed_private_write_leaves_no_public_temp_or_claim_artifacts() {
@@ -649,6 +817,130 @@ mod tests {
         assert!(!path.exists());
         assert!(!OutputNaming::claim_path(&path).exists());
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn age_by_days(path: &Path, days: u64) {
+        let then = SystemTime::now() - std::time::Duration::from_secs(days * 24 * 60 * 60);
+        File::options().write(true).open(path).unwrap().set_modified(then).unwrap();
+    }
+
+    #[test]
+    fn a_name_held_by_a_crashed_runs_stale_claim_is_used_again() {
+        let (root, input) = folder_root("stale-claim");
+        let stale = root.join(".scan-out.pdf.toolbox-reservation");
+        std::fs::write(&stale, b"").unwrap();
+        age_by_days(&stale, 2);
+        let fresh = root.join(".scan-out-1.pdf.toolbox-reservation");
+        std::fs::write(&fresh, b"").unwrap();
+
+        let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, "-out", "pdf").unwrap();
+        assert_eq!(reservation.destination_path(), root.join("scan-out.pdf"));
+        std::fs::write(reservation.path(), b"output").unwrap();
+        assert_eq!(reservation.publish().unwrap(), root.join("scan-out.pdf"));
+
+        assert!(fresh.exists(), "a claim younger than a day may be another window's work");
+        assert_eq!(entry_names(&root), names(&["scan.pdf", "scan-out.pdf", ".scan-out-1.pdf.toolbox-reservation"]));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stale_leftovers_are_swept_before_folder_and_named_reservations() {
+        let (root, input) = folder_root("stale-staging");
+        std::fs::create_dir(root.join(".scan-icons.toolbox-staging-1-0")).unwrap();
+        std::fs::write(root.join(".scan-icons.toolbox-staging-1-0/icon.png"), b"half").unwrap();
+        let stale_staging_file = root.join(".scan-icons.toolbox-staging-1-0/icon.png");
+        age_by_days(&stale_staging_file, 3);
+        File::open(root.join(".scan-icons.toolbox-staging-1-0")).unwrap().set_modified(SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60)).unwrap();
+        let stale_claim = root.join(".scan-icons.toolbox-reservation");
+        std::fs::write(&stale_claim, b"").unwrap();
+        age_by_days(&stale_claim, 3);
+
+        let folder = OutputNaming::reserve_staged_folder(&input, &OutputLocation::AlongsideInput, "-icons").unwrap();
+        assert_eq!(folder.destination_path(), root.join("scan-icons"));
+        assert!(!root.join(".scan-icons.toolbox-staging-1-0").exists());
+        drop(folder);
+
+        let named_root = root.join("frames");
+        std::fs::create_dir(&named_root).unwrap();
+        let stale_temp = named_root.join(".frame-1.toolbox-tmp-1-0.png");
+        std::fs::write(&stale_temp, b"half").unwrap();
+        age_by_days(&stale_temp, 3);
+        let named = OutputNaming::reserve_named_candidate(&named_root.join("frame-1.png")).unwrap().unwrap();
+        assert!(!stale_temp.exists());
+        drop(named);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    fn is_hidden(path: &Path) -> bool {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_HIDDEN: u32 = 2;
+        std::fs::symlink_metadata(path).unwrap().file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn claims_and_staging_folders_are_hidden_on_windows_and_published_outputs_are_not() {
+        let (root, input) = folder_root("hidden");
+        let file = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, "-out", "pdf").unwrap();
+        assert!(is_hidden(&OutputNaming::claim_path(file.destination_path())));
+        std::fs::write(file.path(), b"output").unwrap();
+        let published = file.publish().unwrap();
+        assert!(!is_hidden(&published));
+
+        let folder = OutputNaming::reserve_staged_folder(&input, &OutputLocation::AlongsideInput, "-icons").unwrap();
+        assert!(is_hidden(folder.path()));
+        assert!(is_hidden(&OutputNaming::claim_path(folder.destination_path())));
+        std::fs::write(folder.path().join("icon.png"), b"png").unwrap();
+        let published = folder.publish().unwrap();
+        assert!(!is_hidden(&published));
+        assert!(!is_hidden(&published.join("icon.png")));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_staging_folder_that_fails_to_publish_stays_hidden() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (root, input) = folder_root("hidden-failed-publish");
+        let folder = OutputNaming::reserve_staged_folder(&input, &OutputLocation::AlongsideInput, "-icons").unwrap();
+        let staging = folder.path().to_path_buf();
+        std::fs::write(staging.join("icon.png"), b"png").unwrap();
+        // Opened without sharing, so the failed reservation cannot remove its staging folder.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(staging.join("icon.png")).unwrap();
+        std::fs::write(folder.destination_path(), b"theirs").unwrap();
+
+        folder.publish().expect_err("the name was taken meanwhile");
+
+        assert!(staging.exists());
+        assert!(is_hidden(&staging), "the staging folder is hidden again");
+        drop(held);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leftover_that_cannot_be_removed_does_not_fail_the_reservation() {
+        use std::os::unix::fs::PermissionsExt;
+        let (root, input) = folder_root("stuck-leftover");
+        let staging = root.join(".scan-icons.toolbox-staging-1-0");
+        let locked = staging.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("icon.png"), b"half").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        File::open(&staging).unwrap().set_modified(SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 60 * 60)).unwrap();
+
+        let reservation = OutputNaming::reserve_destination(&input, &OutputLocation::AlongsideInput, "-out", "pdf");
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let reservation = reservation.unwrap();
+        assert!(locked.join("icon.png").exists(), "the stuck item stays and is retried on a later sweep");
+        std::fs::write(reservation.path(), b"output").unwrap();
+        assert_eq!(reservation.publish().unwrap(), root.join("scan-out.pdf"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -919,6 +1211,46 @@ mod tests {
             .unwrap()
             .all(|entry| !entry.unwrap().file_name().to_string_lossy().ends_with(".toolbox-reservation")));
 
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn publish_part(set: &mut OutputSet, input: &Path, suffix: &str, bytes: &[u8]) -> PathBuf {
+        let reservation = OutputNaming::reserve_destination(input, &OutputLocation::AlongsideInput, suffix, "pdf").unwrap();
+        std::fs::write(reservation.path(), bytes).unwrap();
+        set.publish(reservation).unwrap()
+    }
+
+    #[test]
+    fn an_unfinished_output_set_removes_only_the_outputs_it_published() {
+        let (root, input) = folder_root("set_rollback");
+        std::fs::write(root.join("notes.txt"), b"unrelated").unwrap();
+        std::fs::write(root.join("scan-page-1.pdf"), b"earlier run").unwrap();
+
+        let mut set = OutputSet::new();
+        let first = publish_part(&mut set, &input, "-page-1", b"part one");
+        let second = publish_part(&mut set, &input, "-page-2", b"part two");
+        assert_eq!((first.clone(), second.clone()), (root.join("scan-page-1-1.pdf"), root.join("scan-page-2.pdf")));
+        drop(set);
+
+        assert_eq!(entry_names(&root), names(&["notes.txt", "scan-page-1.pdf", "scan.pdf"]), "only this run's outputs are removed and nothing hidden is left");
+        assert_eq!(std::fs::read(root.join("notes.txt")).unwrap(), b"unrelated");
+        assert_eq!(std::fs::read(root.join("scan-page-1.pdf")).unwrap(), b"earlier run");
+        assert_eq!(std::fs::read(&input).unwrap(), b"source");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_finished_output_set_keeps_every_output() {
+        let (root, input) = folder_root("set_finished");
+
+        let mut set = OutputSet::new();
+        publish_part(&mut set, &input, "-page-1", b"part one");
+        publish_part(&mut set, &input, "-page-2", b"part two");
+        let outputs = set.finish();
+
+        assert_eq!(outputs, vec![root.join("scan-page-1.pdf"), root.join("scan-page-2.pdf")]);
+        assert_eq!(std::fs::read(&outputs[1]).unwrap(), b"part two");
+        assert_eq!(entry_names(&root), names(&["scan-page-1.pdf", "scan-page-2.pdf", "scan.pdf"]));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
