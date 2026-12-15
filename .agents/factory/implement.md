@@ -37,9 +37,9 @@ stack.
 6. **Branch.** Fetch the base as `common.md` shows and create
    `agent/<issue>-<short-slug>` from `origin/<base>`. If that branch exists on `origin`, add `-2`, `-3`, and
    so on.
-7. **Set up** the machine as `common.md` says, then run `npm run test:all`
-   in `ToolboxTauri/` once, in the background, to learn which checks already
-   fail on the untouched base.
+7. **Set up** the machine as `common.md` says, then run the pre-commit hook
+   alone on the untouched base, as `common.md` shows, to learn which checks
+   already fail there.
 8. **Build** with the `implement` skill's method. Use the `tdd` skill at its
    seams: one failing test, then the code, one vertical slice at a time. Skip
    the skill's closing code review: the review task reads your work cold.

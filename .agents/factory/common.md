@@ -127,21 +127,34 @@ cloud ships (the cloud blocks Playwright's download host), and points the
 **Commits take a quarter of an hour.** The pre-commit hook runs
 `npm run test:all`: the Playwright UI suite (about 4 minutes in the cloud),
 the release checks, and `cargo test` on one thread (more than 9 minutes with a
-cold build). So:
+cold build). That is longer than one command may run, so start long checks in
+the background and wait for them inside later commands:
 
-- Warm the Rust build once, early: `cargo test --no-run --manifest-path
-  ToolboxTauri/src-tauri/Cargo.toml`, in the background.
+```bash
+# start: the hook alone (baseline), or a commit
+( .githooks/pre-commit > /tmp/check.log 2>&1; echo $? > /tmp/check.exit ) &
+( git commit -F /tmp/message.txt > /tmp/check.log 2>&1; echo $? > /tmp/check.exit ) &
+
+# wait: repeat this command until it prints an exit code
+timeout 540 bash -c 'until [ -f /tmp/check.exit ]; do sleep 10; done'
+cat /tmp/check.exit 2>/dev/null && tail -60 /tmp/check.log
+```
+
+Delete `/tmp/check.exit` before each start. **Never end your turn while a
+check is running**: a run that ends its turn there doesn't come back, and it
+leaves its labels and lock behind with no comment. Keep repeating the wait
+command until it prints the exit code.
+
 - While you build, run only the tests you touch
   (`npx playwright test tests/ui/<spec>`, `cargo test <name>`).
-- Commit once per finished slice, not after every edit. Run `git commit` in
-  the background, or with the longest command timeout you have, and read its
-  result before going on.
+- Commit once per finished slice, not after every edit.
 - Never commit with `--no-verify`.
 
-**Failures that aren't yours.** Before you change anything, note which
-checks fail on the untouched base. A check that fails there too is not
-yours to fix: don't edit unrelated code to make it pass. If such a failure
-blocks your commit, stop for a human and name the check.
+**Failures that aren't yours.** Before you change anything, run the hook
+alone on the untouched base, as above, and note which checks fail. That also
+warms the Rust build. A check that fails there too is not yours to fix: don't
+edit unrelated code to make it pass. If such a failure blocks your commit,
+stop for a human and name the check.
 
 ## Comment markers
 

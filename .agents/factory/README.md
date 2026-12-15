@@ -56,12 +56,14 @@ through REST, the labels, claiming, and how to stop for a human.
 
 ## Known limits
 
-- **Cloud runs are root.** A few native tests check that a read-only folder
-  refuses writes (for example `read_only_folder_reports_unwritable`). Root
-  ignores folder permissions, so those tests fail in the cloud, and the
-  pre-commit hook with them. Until they skip when run as root, implement and
-  rework runs can't commit: they stop for a human, as `common.md` says. Attach
-  those two tasks' triggers after that fix.
+- **Cloud runs are root.** Three native tests make a folder read-only with
+  `chmod` and expect writes into it to fail: `read_only_folder_reports_unwritable`,
+  `read_only_alongside_folder_fails_only_that_file` and
+  `a_leftover_that_cannot_be_removed_does_not_fail_the_reservation`. Root
+  ignores folder permissions, so they fail in the cloud, and the pre-commit
+  hook with them. Implement and rework runs then can't commit: they stop for a
+  human, as `common.md` says. Attach those two tasks' triggers only once
+  `.githooks/pre-commit` exits 0 on untouched `main` in a cloud run.
 - **Commits are slow.** Each commit runs the full suite, about a quarter of an
   hour on the cloud machine, mostly the single-threaded `cargo test`.
 
