@@ -944,6 +944,9 @@ mod tests {
     #[test]
     fn a_read_only_folder_fails_each_report_and_points_at_the_output_folder() {
         use std::os::unix::fs::PermissionsExt;
+        if !crate::kit::common::read_only::is_enforced() {
+            return;
+        }
         let sandbox = Sandbox::new("save-read-only");
         let paths = [sandbox.file("first.pdf", &pdf(CLEAN))];
         let folder = sandbox.0.join("locked");

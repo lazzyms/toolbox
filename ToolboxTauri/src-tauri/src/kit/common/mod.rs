@@ -4,6 +4,8 @@ pub mod limits;
 pub mod watermark;
 #[cfg(all(test, unix))]
 pub mod fake_helper;
+#[cfg(all(test, unix))]
+pub mod read_only;
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -722,6 +724,9 @@ mod tests {
     #[test]
     fn failed_private_write_leaves_no_public_temp_or_claim_artifacts() {
         use std::os::unix::fs::PermissionsExt;
+        if !crate::kit::common::read_only::is_enforced() {
+            return;
+        }
 
         let root = std::env::temp_dir().join(format!("toolbox_output_write_failure_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -926,6 +931,9 @@ mod tests {
     #[test]
     fn a_leftover_that_cannot_be_removed_does_not_fail_the_reservation() {
         use std::os::unix::fs::PermissionsExt;
+        if !crate::kit::common::read_only::is_enforced() {
+            return;
+        }
         let (root, input) = folder_root("stuck-leftover");
         let staging = root.join(".scan-icons.toolbox-staging-1-0");
         let locked = staging.join("locked");
