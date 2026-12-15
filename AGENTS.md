@@ -76,6 +76,10 @@ Default triage roles, each label equal to its role name (`needs-triage`, `needs-
 
 Single-context: `GLOSSARY.md` at the root and ADRs in `docs/adr/`. See `docs/agents/domain.md`.
 
+### Software factory
+
+Cloud agents explore, implement, review and rework tickets when a maintainer adds an `agent:*` label (`agent:explore`, `agent:implement`, `agent:review`, `agent:rework`). They stop with `agent:blocked` when a human must act. Design, labels and task instructions: `.agents/factory/README.md`. Factory runs reach GitHub only through `gh api` REST, never push to `main`, and never merge.
+
 ## Release
 
 `main` is the default branch and primary release line. Its release workflow
