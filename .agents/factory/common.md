@@ -124,10 +124,10 @@ runs `npm ci`, links the Chromium build Playwright expects to the one the
 cloud ships (the cloud blocks Playwright's download host), and points the
 `heif-rs` build at libheif binaries it fetched itself.
 
-**Commits take a quarter of an hour.** The pre-commit hook runs
-`npm run test:all`: the Playwright UI suite (about 4 minutes in the cloud),
-the release checks, and `cargo test` on one thread (more than 9 minutes with a
-cold build). That is longer than one command may run, so start long checks in
+**Commits take up to half an hour.** The pre-commit hook runs
+`npm run test:all`: the Playwright UI suite, the release checks, and
+`cargo test` on one thread. On untouched `main` with a cold Rust build it
+took 28 minutes in the cloud. That is longer than one command may run, so start long checks in
 the background and wait for them inside later commands:
 
 ```bash

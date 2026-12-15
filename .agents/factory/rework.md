@@ -24,7 +24,7 @@ most two rework runs; after that a human decides.
 5. **Fix** each finding, adding or updating a test wherever behavior changes.
    Don't refactor beyond the findings.
 6. **Commit and push.** The pre-commit hook runs the full suite, which takes
-   about a quarter of an hour: start the commit and wait for it as
+   up to half an hour: start the commit and wait for it as
    `common.md` shows, and never end your turn while it runs. If a check fails
    that your fixes didn't touch, stop for a human and name it. Push to the
    same branch, never forced. If the push is rejected because someone else

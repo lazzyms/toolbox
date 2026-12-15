@@ -56,16 +56,23 @@ through REST, the labels, claiming, and how to stop for a human.
 
 ## Known limits
 
-- **Cloud runs are root.** Three native tests make a folder read-only with
-  `chmod` and expect writes into it to fail: `read_only_folder_reports_unwritable`,
-  `read_only_alongside_folder_fails_only_that_file` and
-  `a_leftover_that_cannot_be_removed_does_not_fail_the_reservation`. Root
-  ignores folder permissions, so they fail in the cloud, and the pre-commit
-  hook with them. Implement and rework runs then can't commit: they stop for a
-  human, as `common.md` says. Attach those two tasks' triggers only once
-  `.githooks/pre-commit` exits 0 on untouched `main` in a cloud run.
-- **Commits are slow.** Each commit runs the full suite, about a quarter of an
-  hour on the cloud machine, mostly the single-threaded `cargo test`.
+- **Cloud runs are root.** On untouched `main` in a cloud run, the
+  pre-commit hook passes everything except `test:native`, where 1,113 tests
+  pass and 6 fail. Each of the 6 makes a file or folder read-only and expects
+  a write or removal to fail, and root ignores those permissions:
+  - `command_tests::read_only_alongside_folder_fails_only_that_file`
+  - `kit::common::batch_runner::tests::read_only_folder_reports_unwritable`
+  - `kit::common::tests::a_leftover_that_cannot_be_removed_does_not_fail_the_reservation`
+  - `kit::common::tests::failed_private_write_leaves_no_public_temp_or_claim_artifacts`
+  - `kit::pdf::privacy::tests::a_read_only_folder_fails_each_report_and_points_at_the_output_folder`
+  - `kit::pdf::scene::tests::failed_exports_leave_no_output_or_temporary_file`
+  Until they skip when run as root, implement and rework runs can't commit:
+  they stop for a human, as `common.md` says. Attach those two tasks'
+  triggers only once `.githooks/pre-commit` exits 0 on untouched `main` in a
+  cloud run.
+- **Commits are slow.** Each commit runs the full suite: about 28 minutes on
+  the cloud machine with a cold Rust build, mostly the single-threaded
+  `cargo test`.
 
 ## How a run loads its instructions
 
