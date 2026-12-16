@@ -2895,7 +2895,8 @@ mod tests {
         let missing=temp.0.join("gone");
         let outcome=export(&ExportRequest {paths:vec![input.clone()],scene:scene(),output_location:OutputLocation::CustomFolder(missing.clone()), output_path: None, sections: Default::default()},input.clone());
         assert!(outcome.error().is_some()); assert!(!missing.exists());
-        #[cfg(unix)] {
+        #[cfg(unix)]
+        if crate::kit::common::read_only::is_enforced() {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&folder,fs::Permissions::from_mode(0o555)).unwrap();
             let outcome=export(&ExportRequest {paths:vec![input.clone()],scene:scene(),output_location:OutputLocation::CustomFolder(folder.clone()), output_path: None, sections: Default::default()},input.clone());

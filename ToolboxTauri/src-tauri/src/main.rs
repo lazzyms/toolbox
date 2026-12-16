@@ -10288,6 +10288,9 @@ mod command_tests {
     #[cfg(unix)]
     #[test]
     fn read_only_alongside_folder_fails_only_that_file() {
+        if !crate::kit::common::read_only::is_enforced() {
+            return;
+        }
         use crate::kit::common::batch_runner::READ_ONLY_OUTPUT_MESSAGE;
         use crate::kit::contracts::{ErrorKind, OutcomePointer};
         use std::os::unix::fs::PermissionsExt;

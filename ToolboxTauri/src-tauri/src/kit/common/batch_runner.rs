@@ -339,6 +339,9 @@ mod tests {
     #[test]
     fn read_only_folder_reports_unwritable() {
         use std::os::unix::fs::PermissionsExt;
+        if !crate::kit::common::read_only::is_enforced() {
+            return;
+        }
         let root = sandbox("unwritable");
         let locked = root.join("locked");
         std::fs::create_dir_all(&locked).unwrap();
