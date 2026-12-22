@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readOcrPin } from "../scripts/ocr-release.mjs";
 import { globMatches, licenseIds, unlistedBinaries } from "../scripts/third-party-notices.mjs";
 
 const { components } = JSON.parse(readFileSync(new URL("../scripts/third-party/native-components.json", import.meta.url), "utf8"));
 const licenseRoot = new URL("../scripts/third-party/licenses/", import.meta.url);
+const owners = (file) => components.filter((component) => component.files?.some((pattern) => globMatches(pattern, file))).map((component) => component.name);
 
 test("licenseIds splits SPDX and legacy slash expressions", () => {
     assert.deepEqual(licenseIds("(MIT OR Apache-2.0) AND Unicode-3.0"), ["MIT", "Apache-2.0", "Unicode-3.0"]);
@@ -21,10 +23,29 @@ test("globMatches is case-insensitive and anchors the whole name", () => {
 });
 
 test("each macOS TLS library is credited to the project that ships it", () => {
-    const owners = (file) => components.filter((component) => component.files?.some((pattern) => globMatches(pattern, file))).map((component) => component.name);
     assert.deepEqual(owners("libssl.3.dylib"), ["OpenSSL (libssl, libcrypto)"]);
     assert.deepEqual(owners("libssl3.dylib"), ["NSS (Network Security Services)"]);
     assert.deepEqual(owners("libssl-3-x64.dll"), ["OpenSSL (libssl, libcrypto)"]);
+});
+
+test("each Windows zlib name is credited to zlib, and Zstandard keeps its own", () => {
+    for (const file of ["zlib.dll", "zlib1.dll", "libz-1.dll"]) assert.deepEqual(owners(file), ["zlib"], file);
+    assert.deepEqual(owners("libzstd.dll"), ["Zstandard"]);
+});
+
+test("the zlib DLL that MSYS2 libraries load is listed in both Windows arm64 helper folders", () => {
+    const resources = mkdtempSync(join(tmpdir(), "toolbox-notices-arm64-"));
+    const ocrBin = join(resources, "ocr", "bin");
+    mkdirSync(ocrBin, { recursive: true });
+    for (const folder of [resources, ocrBin]) writeFileSync(join(folder, "libz-1.dll"), Buffer.from("MZ\x90\x00 fake"));
+    assert.deepEqual(unlistedBinaries(resources), []);
+});
+
+test("the notices name the pinned versions of the Windows arm64 helpers", () => {
+    for (const { name, version } of readOcrPin().windows["aarch64-pc-windows-msvc"].packages) {
+        const named = `${name.replace("mingw-w64-clang-aarch64-", "")} ${version}.`;
+        assert.ok(components.some((component) => component.note?.includes(named)), `no notice names ${named}`);
+    }
 });
 
 test("every native component names a license text that ships in the notices", () => {

@@ -18,6 +18,7 @@ that CI installs unpinned, so a later build can differ.
 | Chocolatey `qpdf` | Microsoft Store build | **no** (`microsoft-store.yml`: `choco install qpdf tesseract -y`) | `agent-reports/agent-poppler.md` |
 | Chocolatey `tesseract` 5.5.3.20260724 | Windows OCR helper | **no** | `agent-reports/agent-tesseract.md` |
 | poppler-windows 26.02.0-0 zip | Windows PDF helper | yes (sha256) | `agent-reports/agent-poppler.md` |
+| MSYS2 CLANGARM64 Tesseract, Poppler and every package they depend on | Windows arm64 helpers | yes (sha256 in `ocr-pin.json`; staging fails if any other MinGW package is installed, and puts each MSYS2 signature beside its archive for pacman to check) | release run 49766291633, `Packages (60)` line; 51 library checksums are the ones MSYS2 publishes (package pages and `clangarm64.db`, 2026-12-22). MSYS2 no longer publishes the other seven (glib2, gnutls, libc++-runtime, libjpeg-turbo, libunwind, llvm-openmp, openssl), so they were computed that day from the archives on repo.msys2.org |
 | Homebrew poppler, qpdf, tesseract and their dylibs | macOS | **no** | `agent-reports/agent-mac.md`, `maccov-closure-files.txt` |
 
 ## Corrections made, with evidence
@@ -56,6 +57,7 @@ that CI installs unpinned, so a later build can differ.
 | Tesseract MSYS2 package versions | no manifest in the installer; pkgrel values marked "inferred" are from MSYS2 history | Ask upstream to publish the `pacman -Q` list, or rebuild the installer and record it |
 | Debian gcc-mingw-w64 revision | the DLLs show GCC 14 only | Record the package revision from the installer workflow log, if available |
 | Homebrew versions | no `tap_git_head` or bottle hashes recorded; formula versions already differ from the review machine (for example poppler 26.10.0 vs 26.04.0) | Record `brew info --json=v2 --installed` in the macOS job and keep it with each release |
+| Pinned MSYS2 packages for Windows arm64 | no release run has staged from the pin yet, so pacman's signature check on local archives is expected but not observed; the seven computed checksums rest on one download | Confirm both in the log of the first Windows arm64 release run that uses the pin |
 | Chocolatey qpdf and tesseract | not pinned | Add `--version` to `choco install` in `microsoft-store.yml` |
 | Corresponding source for GPL parts (x265, Poppler, JBIG-KIT) | nothing hosts the exact source or makes a written offer | Publish a source bundle per release and link it from the notices |
 | LGPL relinking (libheif and libde265 statically linked; LGPL DLLs inside a signed MSIX) | no confirmation that users can relink or replace them | Counsel review |

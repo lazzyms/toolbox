@@ -32,18 +32,40 @@ export function readOcrPin(path = OCR_PIN_PATH) {
   if (!(english?.maxBytes > 0)) problems.push("englishData.maxBytes is not a positive size limit");
   for (const [target, entry] of Object.entries(pin.windows ?? {})) {
     if (TARGETS[target]?.format !== "pe") problems.push(`windows.${target} is not a Windows release target`);
-    if (!Array.isArray(entry.packages) || !entry.packages.length) problems.push(`windows.${target} pins no packages`);
-    for (const [index, item] of (entry.packages ?? []).entries()) {
-      const label = `windows.${target}.packages[${index}]`;
-      pinned(`${label}.name`, item.name);
-      pinned(`${label}.version`, item.version);
-      pinned(`${label}.url`, item.url, /^https:\/\//);
-      pinned(`${label}.sha256`, item.sha256, SHA256);
-      if (item.url && item.version && !item.url.includes(`${item.version}-any.pkg.tar.zst`)) problems.push(`${label}.url does not name version ${item.version}`);
+    for (const list of ["packages", "libraries"]) {
+      if (!Array.isArray(entry[list]) || !entry[list].length) problems.push(`windows.${target} pins no ${list}`);
+      for (const [index, item] of (entry[list] ?? []).entries()) {
+        const label = `windows.${target}.${list}[${index}]`;
+        pinned(`${label}.name`, item.name);
+        pinned(`${label}.version`, item.version);
+        pinned(`${label}.url`, item.url, /^https:\/\//);
+        pinned(`${label}.sha256`, item.sha256, SHA256);
+        const archive = `${item.name}-${item.version}-any.pkg.tar.zst`;
+        if (item.url && !item.url.endsWith(`/${archive}`)) problems.push(`${label}.url does not name ${archive}`);
+      }
     }
+    const names = [...(entry.packages ?? []), ...(entry.libraries ?? [])].map(({ name }) => name);
+    for (const name of new Set(names.filter((name, index) => names.indexOf(name) !== index))) problems.push(`windows.${target} pins ${name} twice`);
   }
   if (problems.length) throw new Error(`ocr-pin.json is not release-ready: ${problems.join("; ")}`);
   return pin;
+}
+
+/** Every archive pinned for a Windows target: the helpers, then the libraries they load. */
+export const pinnedArchives = (entry) => [...entry.packages, ...entry.libraries];
+
+/**
+ * How the MinGW packages in a `pacman -Q` listing differ from the pinned ones. pacman takes a
+ * dependency that the pin lacks from the live repository, so a difference means an unpinned build.
+ */
+export function unpinnedPackages(listing, entry) {
+  const pinned = new Map(pinnedArchives(entry).map(({ name, version }) => [name, version]));
+  const installed = new Map(listing.split(/\r?\n/).map((line) => line.trim().split(" ")).filter(([name]) => name.startsWith("mingw-w64-")));
+  return [
+    ...[...installed].filter(([name, version]) => pinned.get(name) !== version)
+      .map(([name, version]) => `${name} ${version} is installed, but ocr-pin.json pins ${pinned.get(name) ?? "no version of it"}`),
+    ...[...pinned.keys()].filter((name) => !installed.has(name)).map((name) => `${name} is pinned but not installed`),
+  ];
 }
 
 /** The DLL names a PE image imports, from its import and delay-import tables. */

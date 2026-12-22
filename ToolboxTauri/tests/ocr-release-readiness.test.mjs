@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { COMMITTED_OCR_ROOT, dllClosure, peImports, readOcrPin, verifyCommittedEnglishData, verifyOcrArtifact } from "../scripts/ocr-release.mjs";
+import { zstdCompressSync } from "node:zlib";
+import { COMMITTED_OCR_ROOT, dllClosure, peImports, pinnedArchives, readOcrPin, unpinnedPackages, verifyCommittedEnglishData, verifyOcrArtifact } from "../scripts/ocr-release.mjs";
+import { pinChanges, readDatabase, refreshedEntry } from "../scripts/refresh-ocr-pin.mjs";
 import { compareOutputs, readDifferences, readTargetOutputs } from "../scripts/compare-ocr-outputs.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -203,19 +205,83 @@ test("a missing artifact fails as missing", () => {
   assert.deepEqual(causes(verifyOcrArtifact({ root: join(fixtures, "absent"), target: "aarch64-pc-windows-msvc", pin })), ["missing"]);
 });
 
-test("a placeholder in the OCR pin fails the release check", () => {
-  const path = write(join(fixtures, "placeholder-pin.json"), JSON.stringify({
-    ...pin, windows: { "aarch64-pc-windows-msvc": { ...pin.windows["aarch64-pc-windows-msvc"], packages: [{ ...pin.windows["aarch64-pc-windows-msvc"].packages[0], sha256: "PLACEHOLDER-verify-before-release" }] } },
-  }));
-  assert.throws(() => readOcrPin(path), /placeholder/);
+const arm64Pin = pin.windows["aarch64-pc-windows-msvc"];
+
+/** A copy of the committed pin whose Windows arm64 entry `change` has edited. */
+function changedPin(name, change) {
+  const copy = structuredClone(pin);
+  change(copy.windows["aarch64-pc-windows-msvc"]);
+  return write(join(fixtures, `${name}.json`), JSON.stringify(copy));
+}
+
+test("a placeholder in the OCR pin fails the release check, for a helper or a library", () => {
+  for (const list of ["packages", "libraries"]) {
+    const path = changedPin(`placeholder-${list}`, (entry) => { entry[list][0].sha256 = "PLACEHOLDER-verify-before-release"; });
+    assert.throws(() => readOcrPin(path), new RegExp(`${list}\\[0\\]\\.sha256 is a placeholder`));
+  }
 });
 
-test("the Windows arm64 pin names native MSYS2 CLANGARM64 packages for the engine and rasterizer", () => {
-  const arm64 = pin.windows["aarch64-pc-windows-msvc"];
-  assert.equal(arm64.msystem, "CLANGARM64");
-  const executables = arm64.packages.flatMap((item) => item.executables);
+test("a pin without libraries, with a repeated package or with another package's URL fails the release check", () => {
+  assert.throws(() => readOcrPin(changedPin("no-libraries", (entry) => { delete entry.libraries; })), /pins no libraries/);
+  assert.throws(() => readOcrPin(changedPin("repeated", (entry) => { entry.libraries.push(entry.packages[0]); })), /pins mingw-w64-clang-aarch64-tesseract-ocr twice/);
+  assert.throws(() => readOcrPin(changedPin("wrong-url", (entry) => { entry.libraries[0].url = entry.libraries[1].url; })), /libraries\[0\]\.url does not name/);
+});
+
+test("the Windows arm64 pin names native MSYS2 CLANGARM64 packages for the helpers and their libraries", () => {
+  assert.equal(arm64Pin.msystem, "CLANGARM64");
+  const executables = arm64Pin.packages.flatMap((item) => item.executables);
   for (const name of ["tesseract.exe", "pdftoppm.exe", "pdftotext.exe"]) assert.ok(executables.includes(name), name);
-  for (const item of arm64.packages) assert.match(item.url, /^https:\/\/repo\.msys2\.org\/mingw\/clangarm64\//);
+  for (const item of pinnedArchives(arm64Pin)) assert.match(item.url, /^https:\/\/repo\.msys2\.org\/mingw\/clangarm64\/mingw-w64-clang-aarch64-/);
+});
+
+test("staging accepts the pinned packages alone and names every package that differs", () => {
+  const listing = ["bash 5.3.9-1", ...pinnedArchives(arm64Pin).map(({ name, version }) => `${name} ${version}`)];
+  assert.deepEqual(unpinnedPackages(`${listing.join("\r\n")}\r\n`, arm64Pin), []);
+  const [first, second] = arm64Pin.libraries;
+  const changed = listing.filter((line) => !line.startsWith(`${second.name} `)).map((line) => (line.startsWith(`${first.name} `) ? `${first.name} 0-1` : line));
+  assert.deepEqual(unpinnedPackages([...changed, "mingw-w64-clang-aarch64-surprise 1.0-1"].join("\n"), arm64Pin), [
+    `${first.name} 0-1 is installed, but ocr-pin.json pins ${first.version}`,
+    "mingw-w64-clang-aarch64-surprise 1.0-1 is installed, but ocr-pin.json pins no version of it",
+    `${second.name} is pinned but not installed`,
+  ]);
+});
+
+/** A pacman repository database holding `packages`, as MSYS2 publishes it. */
+function database(name, packages) {
+  const root = join(fixtures, name);
+  for (const { name: id, version, depends = [], provides = [] } of packages) {
+    const lists = [["DEPENDS", depends], ["PROVIDES", provides]].filter(([, values]) => values.length).map(([key, values]) => `%${key}%\n${values.join("\n")}\n\n`);
+    write(join(root, `${id}-${version}`, "desc"), `%FILENAME%\n${id}-${version}-any.pkg.tar.zst\n\n%NAME%\n${id}\n\n%VERSION%\n${version}\n\n%DESC%\nThe ${id} package\n\n%SHA256SUM%\n${sha256(id + version)}\n\n${lists.join("")}`);
+  }
+  return readDatabase(zstdCompressSync(execFileSync("tar", ["-cf", "-", "-C", root, "."])));
+}
+
+test("refreshing the pin follows dependencies and provided names, and moves helpers with their libraries", () => {
+  const base = "https://repo.msys2.org/mingw/clangarm64/";
+  const item = (name, version) => ({ name, version, url: `${base}${name}-${version}-any.pkg.tar.zst`, sha256: sha256(name + version) });
+  const entry = {
+    msystem: "CLANGARM64",
+    packages: [{ ...item("engine", "1-1"), executables: ["engine.exe"], destination: "ocr-engine" }],
+    libraries: [item("dropped", "1-1"), item("jpeg-turbo", "3-1"), item("tls", "3-1")],
+  };
+  const refreshed = refreshedEntry(entry, database("db", [
+    { name: "engine", version: "2-1", depends: ["jpeg", "tls>=3"] },
+    { name: "jpeg-turbo", version: "3-1", provides: ["jpeg=8"], depends: ["engine"] },
+    { name: "jpeg-other", version: "9-1", provides: ["jpeg"] },
+    { name: "tls", version: "4-1", depends: ["crypto"] },
+    { name: "crypto", version: "1-1" },
+    { name: "dropped", version: "1-1" },
+  ]));
+  assert.deepEqual(refreshed, {
+    msystem: "CLANGARM64",
+    packages: [{ ...item("engine", "2-1"), executables: ["engine.exe"], destination: "ocr-engine" }],
+    libraries: [item("crypto", "1-1"), item("jpeg-turbo", "3-1"), item("tls", "4-1")],
+  });
+  assert.deepEqual(pinChanges(entry, refreshed), ["crypto (new) -> 1-1", "dropped 1-1 -> (no longer needed)", "engine 1-1 -> 2-1", "tls 3-1 -> 4-1"]);
+  assert.throws(() => refreshedEntry(entry, database("db-gap", [{ name: "engine", version: "2-1", depends: ["gone"] }])), /no package for gone/);
+  assert.throws(() => refreshedEntry(entry, database("db-choice", [
+    { name: "engine", version: "2-1", depends: ["blas"] }, { name: "blas-a", version: "1-1", provides: ["blas"] }, { name: "blas-b", version: "1-1", provides: ["blas"] },
+  ])), /several packages for blas: blas-a, blas-b/);
 });
 
 test("the PE import walk finds each DLL a helper loads, directly or through another DLL", () => {

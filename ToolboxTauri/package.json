@@ -31,6 +31,7 @@
     "test:native:e2e": "cargo test --manifest-path src-tauri/Cargo.toml every_registered_command_runs_with_real_fixtures_in_isolated_sandboxes",
     "stage:vision": "node scripts/stage-vision-resources.mjs",
     "stage:ocr": "node scripts/stage-ocr-resources.mjs",
+    "refresh:ocr-pin": "node scripts/refresh-ocr-pin.mjs",
     "check:shadcn-components": "node scripts/check-shadcn-components.mjs",
     "design:screens": "node scripts/render-design-screens.mjs",
     "check:matrix": "npm run test:capabilities && npm run test:outcomes && npm run test:page-ranges && npm run test:resize-placement && npm run test:ocr-request && npm run test:retired-ids && npm run test:pack-catalog && node scripts/check-tool-matrix.mjs && node scripts/check-workspace-consolidation.mjs && npm run check:env-overrides",

@@ -17,7 +17,7 @@ Toolbox
   License: MIT
   Copyright (c) Maulik Sompura
   Source: https://github.com/lazzyms/toolbox
-  The Toolbox app and its offline vision adapter. The app binary statically links the libheif, libde265, x265 and libwebp libraries listed below. Library versions marked "Windows" are those found in the Poppler package (PDF helper, pinned by checksum) and the Tesseract installer (OCR helper) that Toolbox 1.0.17 shipped; macOS builds use the Homebrew versions current at build time.
+  The Toolbox app and its offline vision adapter. The app binary statically links the libheif, libde265, x265 and libwebp libraries listed below. Library versions marked "Windows" are those found in the Poppler package (PDF helper, pinned by checksum) and the Tesseract installer (OCR helper) that Toolbox 1.0.17 shipped; macOS builds use the Homebrew versions current at build time, and Windows arm64 builds use MSYS2 CLANGARM64 packages pinned by checksum.
   Files: toolbox, toolbox.exe, toolbox-vision-adapter, toolbox-vision-adapter.exe
 
 libheif 1.23.1
@@ -639,8 +639,8 @@ zlib
   License: Zlib
   Copyright (c) 1995-2026 Jean-loup Gailly and Mark Adler
   Source: https://zlib.net/
-  Windows: 1.3.2 with the PDF and OCR helpers; also statically linked into the Microsoft Store build's qpdf DLL.
-  Files: zlib.dll, zlib1.dll, libz*.dylib
+  Windows x86_64: 1.3.2 with the PDF and OCR helpers. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/). Also statically linked into the Microsoft Store build's qpdf DLL.
+  Files: zlib.dll, zlib1.dll, libz-1.dll, libz*.dylib
 
 libdeflate
   License: MIT
@@ -777,21 +777,21 @@ nghttp2
   License: MIT
   Copyright (c) 2012, 2014, 2015, 2016 Tatsuhiro Tsujikawa; Copyright (c) 2012, 2014, 2015, 2016 nghttp2 contributors
   Source: https://github.com/nghttp2/nghttp2/releases
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nghttp2 1.71.0-1, linked by libcurl.
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by libcurl.
   Files: libnghttp2*.dll, libnghttp2*.dylib
 
 nghttp3
   License: MIT
   Copyright (c) 2019 nghttp3 contributors
   Source: https://github.com/ngtcp2/nghttp3/releases
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nghttp3 1.19.0-1, linked by libcurl.
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by libcurl.
   Files: libnghttp3*.dll, libnghttp3*.dylib
 
 ngtcp2
   License: MIT
   Copyright (c) 2016 ngtcp2 contributors
   Source: https://github.com/ngtcp2/ngtcp2/releases
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), ngtcp2 1.26.0-1, linked by libcurl.
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by libcurl.
   Files: libngtcp2*.dll, libngtcp2*.dylib
 
 libssh2
@@ -858,14 +858,14 @@ NSS (Network Security Services)
   License: MPL-2.0
   Copyright (c) the Mozilla Foundation and the NSS contributors
   Source: https://ftp.mozilla.org/pub/security/nss/releases/
-  macOS: linked by Homebrew's poppler for signature support. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nss 3.133-1, linked by poppler.
+  macOS: linked by Homebrew's poppler for signature support. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by poppler.
   Files: libnss*.dylib, libsmime3.dylib, libssl3.dylib, libsoftokn3.dylib, libfreebl*.dylib, nss3.dll, nssutil3.dll, smime3.dll
 
 NSPR (Netscape Portable Runtime)
   License: MPL-2.0
   Copyright (c) the Mozilla Foundation and the NSPR contributors
   Source: https://archive.mozilla.org/pub/nspr/releases/
-  Required by NSS. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nspr 4.40-1.
+  Required by NSS. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/).
   Files: libnspr4.dylib, libplc4.dylib, libplds4.dylib, libnspr4.dll, libplc4.dll, libplds4.dll
 
 GPGME
@@ -1062,8 +1062,8 @@ ICU
 LLVM runtime libraries (libc++, OpenMP)
   License: Apache-2.0 WITH LLVM-exception
   Copyright (c) the LLVM Project contributors
-  Source: https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.5
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), libc++ and llvm-openmp 23.1.5-1, the C++ and OpenMP runtimes of the Windows arm64 OCR engine and PDF rasterizer.
+  Source: https://github.com/llvm/llvm-project/releases
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), the C++ and OpenMP runtimes of the Windows arm64 OCR engine and PDF rasterizer.
   Files: libc++*.dll, libomp*.dll, libunwind*.dll
 
 GCC runtime libraries (libgcc, libstdc++)
