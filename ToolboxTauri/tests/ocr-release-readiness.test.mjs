@@ -207,10 +207,10 @@ test("a missing artifact fails as missing", () => {
 
 const arm64Pin = pin.windows["aarch64-pc-windows-msvc"];
 
-/** A copy of the committed pin whose Windows arm64 entry `change` has edited. */
+/** A copy of the committed pin that `change` has edited through its Windows arm64 entry or as a whole. */
 function changedPin(name, change) {
   const copy = structuredClone(pin);
-  change(copy.windows["aarch64-pc-windows-msvc"]);
+  change(copy.windows["aarch64-pc-windows-msvc"], copy);
   return write(join(fixtures, `${name}.json`), JSON.stringify(copy));
 }
 
@@ -225,6 +225,30 @@ test("a pin without libraries, with a repeated package or with another package's
   assert.throws(() => readOcrPin(changedPin("no-libraries", (entry) => { delete entry.libraries; })), /pins no libraries/);
   assert.throws(() => readOcrPin(changedPin("repeated", (entry) => { entry.libraries.push(entry.packages[0]); })), /pins mingw-w64-clang-aarch64-tesseract-ocr twice/);
   assert.throws(() => readOcrPin(changedPin("wrong-url", (entry) => { entry.libraries[0].url = entry.libraries[1].url; })), /libraries\[0\]\.url does not name/);
+});
+
+test("a Windows x86_64 Tesseract installer that is not pinned by version, checksum and matching URL fails the release check", () => {
+  const changed = (name, change) => changedPin(`installer-${name}`, (_, copy) => change(copy));
+  assert.throws(() => readOcrPin(changed("missing", (copy) => { delete copy.windowsInstaller; })), /windowsInstaller\.version/);
+  assert.throws(() => readOcrPin(changed("placeholder", (copy) => { copy.windowsInstaller.sha256 = "PLACEHOLDER-verify-before-release"; })), /windowsInstaller\.sha256 is a placeholder/);
+  assert.throws(() => readOcrPin(changed("wrong-url", (copy) => { copy.windowsInstaller.version = "5.5.3.20260724"; })), /windowsInstaller\.url does not name 5\.5\.3\.20260724/);
+});
+
+test("both Windows targets pin the Tesseract release the language packs name", () => {
+  const { version } = arm64Pin.packages.find(({ name }) => name.endsWith("-tesseract-ocr"));
+  const release = version.replace(/-\d+$/, "");
+  assert.equal(pin.windowsInstaller.version.replace(/\.\d+$/, ""), release);
+  const { engine } = JSON.parse(readFileSync(join(projectRoot, "shared/ocr-language-packs.json"), "utf8"));
+  assert.equal(engine, `Tesseract ${release}`);
+});
+
+test("every workflow that builds for Windows installs the pinned Tesseract, never Chocolatey's", () => {
+  const workflows = resolve(projectRoot, "../.github/workflows");
+  for (const name of ["tauri-release.yml", "tauri-ci.yml", "microsoft-store.yml", "store-screenshots.yml"]) {
+    const workflow = readFileSync(join(workflows, name), "utf8");
+    assert.match(workflow, /scripts\/install-tesseract\.ps1/, name);
+    assert.doesNotMatch(workflow, /choco install[^\n]*tesseract/, name);
+  }
 });
 
 test("the Windows arm64 pin names native MSYS2 CLANGARM64 packages for the helpers and their libraries", () => {

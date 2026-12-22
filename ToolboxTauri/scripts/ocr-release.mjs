@@ -30,6 +30,11 @@ export function readOcrPin(path = OCR_PIN_PATH) {
   pinned("englishData.license", english?.license);
   pinned("englishData.source", english?.source, /^https:\/\//);
   if (!(english?.maxBytes > 0)) problems.push("englishData.maxBytes is not a positive size limit");
+  const installer = pin.windowsInstaller;
+  pinned("windowsInstaller.version", installer?.version, /^\d+(\.\d+){3}$/);
+  pinned("windowsInstaller.url", installer?.url, /^https:\/\//);
+  pinned("windowsInstaller.sha256", installer?.sha256, SHA256);
+  if (installer?.url && !installer.url.endsWith(`-${installer.version}.exe`)) problems.push(`windowsInstaller.url does not name ${installer.version}`);
   for (const [target, entry] of Object.entries(pin.windows ?? {})) {
     if (TARGETS[target]?.format !== "pe") problems.push(`windows.${target} is not a Windows release target`);
     for (const list of ["packages", "libraries"]) {
