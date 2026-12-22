@@ -162,6 +162,9 @@ jobs:
       - name: Install qpdf (macOS)
         if: runner.os == 'macOS'
         run: |
+          # The runner image turns off Homebrew's automatic update, so without this
+          # the install takes the versions from the day the image was built.
+          brew update
           brew install qpdf poppler tesseract
           # pdftotext is never found on PATH; native tests use the Development override.
           echo "TOOLBOX_PDFTOTEXT_PATH=$(command -v pdftotext)" >> "$GITHUB_ENV"

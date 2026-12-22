@@ -251,6 +251,13 @@ test("every workflow that builds for Windows installs the pinned Tesseract, neve
   }
 });
 
+test("both macOS builds update Homebrew before they install Tesseract", () => {
+  const workflows = resolve(projectRoot, "../.github/workflows");
+  for (const name of ["tauri-release.yml", "tauri-ci.yml"]) {
+    assert.match(readFileSync(join(workflows, name), "utf8"), /^ +brew update\n +brew install [^\n]*tesseract/m, name);
+  }
+});
+
 test("the Windows arm64 pin names native MSYS2 CLANGARM64 packages for the helpers and their libraries", () => {
   assert.equal(arm64Pin.msystem, "CLANGARM64");
   const executables = arm64Pin.packages.flatMap((item) => item.executables);
