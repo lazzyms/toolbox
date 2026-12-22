@@ -16,7 +16,7 @@ that CI installs unpinned, so a later build can differ.
 | libwebp-sys (Cargo.lock) | app binary | yes | `Cargo.lock` |
 | qpdf 12.4.2 MSVC | GitHub Windows installers | yes (`scripts/qpdf-pin.json`) | `scripts/qpdf-pin.json` |
 | Chocolatey `qpdf` | Microsoft Store build | **no** (`microsoft-store.yml`: `choco install qpdf -y`) | `agent-reports/agent-poppler.md` |
-| Tesseract 5.5.6.20261219 installer from the tesseract-ocr releases | Windows x86_64 OCR helper | yes (sha256 in `ocr-pin.json`, checked by `scripts/install-tesseract.ps1`) | the release's own SPDX list (`tesseract-ocr-w64-setup-5.5.6.20261219.spdx.json`); its 75 listed files match the installer's by checksum (read 2026-12-22) |
+| Tesseract 5.5.6.20261219 installer from the tesseract-ocr releases | Windows x86_64 OCR helper | yes (sha256 in `ocr-pin.json`, checked by `scripts/install-tesseract.ps1`) | the release's own SPDX list (`tesseract-ocr-w64-setup-5.5.6.20261219.spdx.json`); its 75 listed files match the installer's by checksum (read 2026-12-22); Tauri Build run 51044207225 installed it and staged 5.5.6.20261219 |
 | poppler-windows 26.02.0-0 zip | Windows PDF helper | yes (sha256) | `agent-reports/agent-poppler.md` |
 | MSYS2 CLANGARM64 Tesseract, Poppler and every package they depend on | Windows arm64 helpers | yes (sha256 in `ocr-pin.json`; staging fails if any other MinGW package is installed, and puts each MSYS2 signature beside its archive for pacman to check) | package list: release run 49766291633, `Packages (60)` line, plus leancrypto, which the refreshed gnutls needs; versions and checksums: MSYS2's `clangarm64.db`, read 2026-12-22. No run has installed these versions yet |
 | Homebrew poppler, qpdf, tesseract and their dylibs | macOS | **no** | `agent-reports/agent-mac.md`, `maccov-closure-files.txt` |
@@ -57,7 +57,6 @@ that CI installs unpinned, so a later build can differ.
 | Poppler conda solve | poppler-windows build log expired (HTTP 410); no solved package list | Record `conda list --explicit` when building a replacement zip, or mirror the feedstock commit and the package tarballs |
 | Homebrew versions | no `tap_git_head` or bottle hashes recorded; formula versions already differ from the review machine (for example poppler 26.10.0 vs 26.04.0) | Record `brew info --json=v2 --installed` in the macOS job and keep it with each release |
 | Pinned MSYS2 packages for Windows arm64 | no release run has staged from the pin yet, so pacman's signature check on local archives is expected but not observed | Confirm it in the log of the first Windows arm64 release run that uses the pin |
-| Pinned Tesseract installer for Windows x86_64 | no workflow has run `scripts/install-tesseract.ps1` yet | Confirm it in the log of the first Windows x86_64 run that uses the pin |
 | Chocolatey qpdf | not pinned | Add `--version` to `choco install` in `microsoft-store.yml` |
 | Corresponding source for GPL parts (x265, Poppler, JBIG-KIT) | nothing hosts the exact source or makes a written offer | Publish a source bundle per release and link it from the notices |
 | LGPL relinking (libheif and libde265 statically linked; LGPL DLLs inside a signed MSIX) | no confirmation that users can relink or replace them | Counsel review |

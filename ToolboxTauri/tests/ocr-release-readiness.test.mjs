@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
-import { COMMITTED_OCR_ROOT, dllClosure, peImports, pinnedArchives, readOcrPin, unpinnedPackages, verifyCommittedEnglishData, verifyOcrArtifact } from "../scripts/ocr-release.mjs";
+import { COMMITTED_OCR_ROOT, dllClosure, engineVersionWarning, peImports, pinnedArchives, readOcrPin, unpinnedPackages, verifyCommittedEnglishData, verifyOcrArtifact } from "../scripts/ocr-release.mjs";
 import { pinChanges, readDatabase, refreshedEntry } from "../scripts/refresh-ocr-pin.mjs";
 import { compareOutputs, readDifferences, readTargetOutputs } from "../scripts/compare-ocr-outputs.mjs";
 
@@ -240,6 +240,12 @@ test("both Windows targets pin the Tesseract release the language packs name", (
   assert.equal(pin.windowsInstaller.version.replace(/\.\d+$/, ""), release);
   const { engine } = JSON.parse(readFileSync(join(projectRoot, "shared/ocr-language-packs.json"), "utf8"));
   assert.equal(engine, `Tesseract ${release}`);
+});
+
+test("staging another Tesseract release than Windows pins gives a warning", () => {
+  const pinned = { windowsInstaller: { version: "5.5.6.20261219" } };
+  for (const version of ["5.5.6", "5.5.6.20261219"]) assert.equal(engineVersionWarning(version, pinned), null);
+  for (const version of ["5.5.5", "5.5.7", "5.5.60"]) assert.match(engineVersionWarning(version, pinned), new RegExp(`stages Tesseract ${version}, but ocr-pin\\.json pins 5\\.5\\.6 `));
 });
 
 test("every workflow that builds for Windows installs the pinned Tesseract, never Chocolatey's", () => {

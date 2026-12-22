@@ -56,6 +56,15 @@ export function readOcrPin(path = OCR_PIN_PATH) {
   return pin;
 }
 
+/** A warning when a staged engine is another Tesseract release than Windows pins, or null.
+ * macOS takes Homebrew's current release, which can move ahead of the pins. */
+export function engineVersionWarning(engineVersion, pin) {
+  const release = (version) => version.split(".").slice(0, 3).join(".");
+  const pinned = release(pin.windowsInstaller.version);
+  if (release(engineVersion) === pinned) return null;
+  return `This build stages Tesseract ${engineVersion}, but ocr-pin.json pins ${pinned} for Windows, so platforms may read scans differently`;
+}
+
 /** Every archive pinned for a Windows target: the helpers, then the libraries they load. */
 export const pinnedArchives = (entry) => [...entry.packages, ...entry.libraries];
 
