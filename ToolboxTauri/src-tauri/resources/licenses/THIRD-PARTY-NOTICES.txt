@@ -17,7 +17,7 @@ Toolbox
   License: MIT
   Copyright (c) Maulik Sompura
   Source: https://github.com/lazzyms/toolbox
-  The Toolbox app and its offline vision adapter. The app binary statically links the libheif, libde265, x265 and libwebp libraries listed below. Library versions marked "Windows" are those found in the Poppler package (PDF helper, pinned by checksum) and the Tesseract installer (OCR helper) that Toolbox 1.0.17 shipped; macOS builds use the Homebrew versions current at build time.
+  The Toolbox app and its offline vision adapter. The app binary statically links the libheif, libde265, x265 and libwebp libraries listed below. Library versions marked "Windows" are those in the Poppler package (PDF helper) and the Tesseract installer (OCR helper) that Windows x86_64 builds use, both pinned by checksum; macOS builds use the Homebrew versions current at build time, and Windows arm64 builds use MSYS2 CLANGARM64 packages pinned by checksum.
   Files: toolbox, toolbox.exe, toolbox-vision-adapter, toolbox-vision-adapter.exe
 
 libheif 1.23.1
@@ -42,7 +42,7 @@ libwebp 1.6.0
   License: BSD-3-Clause
   Copyright (c) 2010, Google Inc. All rights reserved.
   Source: https://github.com/webmproject/libwebp/archive/refs/tags/v1.6.0.tar.gz
-  Statically linked into the Toolbox app through the libwebp-sys crate, and shipped as a library with the OCR helper (Windows: 1.6.0, package release inferred from MSYS2 history). Google's patent grant follows.
+  Statically linked into the Toolbox app through the libwebp-sys crate, and shipped as a library with the OCR helper (Windows: 1.6.0). Google's patent grant follows.
   Files: libwebp*.dll, libwebp*.dylib, libwebpmux*.dll, libwebpmux*.dylib, libsharpyuv*.dll, libsharpyuv*.dylib
 
   libwebp-1.6.0-PATENTS.txt:
@@ -127,28 +127,28 @@ Poppler
   License: GPL-2.0-only OR GPL-3.0-only
   Copyright (c) 2005-2026 The Poppler Developers; based on Xpdf, Copyright (c) 1996-2011 Glyph & Cog, LLC
   Source: https://poppler.freedesktop.org/poppler-26.02.0.tar.xz
-  Windows builds use the poppler-windows 26.02.0-0 package (https://github.com/oschwartz10612/poppler-windows/releases/tag/v26.02.0-0), a repackage of the conda-forge poppler 26.02.0 build h4b9d284_3. That build's recipe and Windows patches are at https://github.com/conda-forge/poppler-feedstock/tree/b46a81fb3d74/recipe. macOS builds use Homebrew's poppler. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), poppler 26.10.0-1.
+  Windows builds use the poppler-windows 26.02.0-0 package (https://github.com/oschwartz10612/poppler-windows/releases/tag/v26.02.0-0), a repackage of the conda-forge poppler 26.02.0 build h4b9d284_3. That build's recipe and Windows patches are at https://github.com/conda-forge/poppler-feedstock/tree/b46a81fb3d74/recipe. macOS builds use Homebrew's poppler. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), poppler 26.12.0-1.
   Files: pdftoppm, pdftoppm.exe, pdftotext, pdftotext.exe, poppler*.dll, libpoppler*.dylib, libpoppler*.dll
 
-Tesseract OCR 5.5.3
+Tesseract OCR 5.5.6
   License: Apache-2.0
   Copyright (c) Google Inc.; (C) Copyright 1992, Hewlett-Packard Ltd.; and the Tesseract contributors
-  Source: https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.3.tar.gz
-  Windows builds use the official tesseract-ocr 5.5.3.20260724 installer (https://github.com/tesseract-ocr/tesseract/releases/tag/5.5.3), which is cross-compiled with the Debian gcc-mingw-w64 toolchain against MSYS2 libraries; sources for those libraries are at https://repo.msys2.org/mingw/sources/. macOS builds use Homebrew's tesseract. The English language data comes from https://github.com/tesseract-ocr/tessdata_fast under Apache-2.0. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), tesseract-ocr 5.5.4-1.
+  Source: https://github.com/tesseract-ocr/tesseract/archive/refs/tags/5.5.6.tar.gz
+  Windows builds use the official tesseract-ocr 5.5.6.20261219 installer (https://github.com/tesseract-ocr/tesseract/releases/tag/5.5.6), which is built with llvm-mingw against MSYS2 CLANG64 libraries; sources for those libraries are at https://repo.msys2.org/mingw/sources/. macOS builds use Homebrew's tesseract. The English language data comes from https://github.com/tesseract-ocr/tessdata_fast under Apache-2.0. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), tesseract-ocr 5.5.6-1.
   Files: tesseract, tesseract.exe, libtesseract*.dll, libtesseract*.dylib
 
 Leptonica
   License: BSD-2-Clause
   Copyright (C) 2001-2020 Leptonica. All rights reserved.
   Source: https://github.com/DanBloomberg/leptonica
-  Windows: 1.87.0 with the OCR helper (inferred from MSYS2 history).
+  Windows: 1.87.0 with the OCR helper.
   Files: libleptonica*.dll, libleptonica*.dylib
 
 cairo
   License: LGPL-2.1-only OR MPL-1.1
   Copyright (c) the cairo contributors
   Source: https://www.cairographics.org/releases/
-  Windows: 1.18.4 with the PDF and OCR helpers.
+  Windows: 1.18.4 with the PDF helper, 1.18.6 with the OCR helper.
   Files: cairo.dll, libcairo*.dll, libcairo*.dylib
 
 pixman
@@ -207,21 +207,21 @@ Pango
   License: LGPL-2.0-or-later
   Copyright (c) Red Hat Software and the Pango contributors
   Source: https://download.gnome.org/sources/pango/
-  Windows: 1.58.0 with the OCR helper.
+  Windows: 1.59.0 with the OCR helper.
   Files: libpango*.dll, libpango*.dylib
 
 GLib
   License: LGPL-2.1-or-later
   Copyright (c) the GLib contributors
   Source: https://download.gnome.org/sources/glib/
-  Windows: 2.88.2 with the OCR helper.
+  Windows: 2.90.3 with the OCR helper.
   Files: libglib*.dll, libgio*.dll, libgmodule*.dll, libgobject*.dll, libglib*.dylib, libgio*.dylib, libgmodule*.dylib, libgobject*.dylib
 
 HarfBuzz
   License: MIT-Modern-Variant
   Copyright (c) Google, Inc., Behdad Esfahbod, Red Hat, Inc. and others; the full list is in the COPYING file below
   Source: https://github.com/harfbuzz/harfbuzz
-  Windows: 14.2.1 with the OCR helper.
+  Windows: 15.2.0 with the OCR helper.
   Files: libharfbuzz*.dll, libharfbuzz*.dylib
 
   harfbuzz-14.2.1-COPYING.txt:
@@ -273,35 +273,35 @@ FriBidi
   License: LGPL-2.1-or-later
   Copyright (C) 1999, 2000 Dov Grobgeld; Copyright (C) 2001, 2002, 2004, 2005 Behdad Esfahbod; Copyright (C) 2004 Sharif FarsiWeb, Inc.
   Source: https://github.com/fribidi/fribidi
-  Windows: 1.0.16 with the OCR helper.
+  Windows: 1.0.18 with the OCR helper.
   Files: libfribidi*.dll, libfribidi*.dylib
 
 Graphite2
   License: LGPL-2.1-or-later OR MPL-2.0 OR GPL-2.0-or-later
   Copyright (c) SIL International
   Source: https://github.com/silnrsi/graphite
-  Windows: 1.3.15 with the OCR helper (inferred from MSYS2 history).
+  Windows: 1.3.15 with the OCR helper.
   Files: libgraphite2*.dll, libgraphite2*.dylib
 
 libthai and libdatrie
   License: LGPL-2.1-or-later
   Copyright (c) Theppitak Karoonboonyanan and the libthai contributors
   Source: https://github.com/tlwg/libthai and https://github.com/tlwg/libdatrie
-  Windows: libthai 0.1.30 and libdatrie 0.2.14 with the OCR helper (inferred from MSYS2 history).
+  Windows: libthai 0.1.30 and libdatrie 0.2.14 with the OCR helper.
   Files: libthai*.dll, libdatrie*.dll, libthai*.dylib, libdatrie*.dylib
 
 FreeType
   License: FTL OR GPL-2.0-or-later
   Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
   Source: https://download.savannah.gnu.org/releases/freetype/
-  Windows: 2.14.3 with the PDF and OCR helpers.
+  Windows: 2.14.3 with the PDF helper, 2.15.0 with the OCR helper.
   Files: freetype*.dll, libfreetype*.dll, libfreetype*.dylib
 
 Fontconfig
   License: HPND-sell-variant AND MIT AND MIT-Modern-Variant AND Unicode-3.0
   Copyright (c) Keith Packard, Red Hat, Inc., Google, Inc. and others; the full list is in the COPYING file below
   Source: https://www.freedesktop.org/software/fontconfig/release/
-  Windows: 2.17.1 with the PDF helper, 2.18.2 with the OCR helper (inferred from MSYS2 history).
+  Windows: 2.17.1 with the PDF helper, 2.18.4 with the OCR helper.
   Files: fontconfig*.dll, libfontconfig*.dll, libfontconfig*.dylib
 
 fontconfig/COPYING
@@ -509,21 +509,21 @@ Expat
   License: MIT
   Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper; Copyright (c) 2001-2025 Expat maintainers
   Source: https://github.com/libexpat/libexpat
-  Windows: 2.8.0 with the PDF helper, 2.8.2 with the OCR helper.
+  Windows: 2.8.0 with the PDF helper, 2.11.0 with the OCR helper.
   Files: expat.dll, libexpat*.dll, libexpat*.dylib
 
 libjpeg-turbo
   License: IJG AND BSD-3-Clause AND Zlib
   Copyright (c) the libjpeg-turbo Project; this software is based in part on the work of the Independent JPEG Group
   Source: https://github.com/libjpeg-turbo/libjpeg-turbo
-  Windows: 3.1.4.1 with the PDF helper, 3.2.0 with the OCR helper; also statically linked into the Microsoft Store build's qpdf DLL.
+  Windows: 3.1.4.1 with the PDF helper, 3.2.2 with the OCR helper; also statically linked into the Microsoft Store build's qpdf DLL.
   Files: jpeg*.dll, libjpeg*.dll, libjpeg*.dylib, libturbojpeg*.dylib
 
 libpng
   License: libpng-2.0
   Copyright (c) 1995-2026 The PNG Reference Library Authors; Copyright (c) 2018-2026 Cosmin Truta; Copyright (c) 2000-2002, 2004, 2006-2018 Glenn Randers-Pehrson; Copyright (c) 1996-1997 Andreas Dilger; Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.
   Source: http://www.libpng.org/pub/png/libpng.html
-  Windows: 1.6.58 with the PDF and OCR helpers.
+  Windows: 1.6.58 with the PDF helper, 1.6.59 with the OCR helper.
   Files: libpng*.dll, libpng*.dylib
 
 LibTIFF
@@ -586,21 +586,21 @@ giflib
   License: MIT
   Copyright (c) 1997 Eric S. Raymond
   Source: https://sourceforge.net/projects/giflib/
-  Windows: 6.1.3 with the OCR helper (inferred from MSYS2 history).
+  Windows: 6.1.3 with the OCR helper.
   Files: libgif*.dll, libgif*.dylib
 
-JBIG-KIT 2.1
+JBIG-KIT 2.2
   License: GPL-2.0-or-later
   Copyright (c) 1995-2014 Markus Kuhn
-  Source: https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.1.tar.gz
-  Windows: built from the MSYS2 mingw-w64-jbigkit 2.1 package; its source package is at https://repo.msys2.org/mingw/sources/.
+  Source: https://www.cl.cam.ac.uk/~mgk25/jbigkit/download/jbigkit-2.2.tar.gz
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by LibTIFF, jbigkit 2.2-1.
   Files: libjbig*.dll, libjbig*.dylib
 
 LERC
   License: Apache-2.0
   Copyright 2015-2026 Esri
   Source: https://github.com/Esri/lerc
-  Windows: 4.1.0 with the PDF helper (inferred), 4.1.1 with the OCR helper (inferred from MSYS2 history). LERC's NOTICE file follows.
+  Windows: 4.1.0 with the PDF helper (inferred), 4.3.1 with the OCR helper. LERC's NOTICE file follows.
   Files: lerc.dll, liblerc*.dll, liblerc*.dylib
 
   lerc-4.1.0-NOTICE.txt:
@@ -639,35 +639,35 @@ zlib
   License: Zlib
   Copyright (c) 1995-2026 Jean-loup Gailly and Mark Adler
   Source: https://zlib.net/
-  Windows: 1.3.2 with the PDF and OCR helpers; also statically linked into the Microsoft Store build's qpdf DLL.
-  Files: zlib.dll, zlib1.dll, libz*.dylib
+  Windows x86_64: 1.3.2 with the PDF helper, 1.4 with the OCR helper. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/). Also statically linked into the Microsoft Store build's qpdf DLL.
+  Files: zlib.dll, zlib1.dll, libz-1.dll, libz*.dylib
 
 libdeflate
   License: MIT
   Copyright 2016 Eric Biggers; Copyright 2024 Google LLC
   Source: https://github.com/ebiggers/libdeflate
-  Windows: 1.25 with the PDF and OCR helpers.
+  Windows: 1.25 with the PDF helper, 1.27 with the OCR helper.
   Files: deflate.dll, libdeflate*.dll, libdeflate*.dylib
 
 Zstandard
   License: BSD-3-Clause OR GPL-2.0-only
   Copyright (c) Meta Platforms, Inc. and affiliates.
   Source: https://github.com/facebook/zstd
-  Windows: 1.5.7 with the PDF and OCR helpers.
+  Windows: 1.5.7 with the PDF helper, 1.6.0 with the OCR helper.
   Files: zstd.dll, libzstd*.dll, libzstd*.dylib
 
 XZ Utils (liblzma)
   License: 0BSD
   Copyright (c) the XZ Utils authors
   Source: https://tukaani.org/xz/
-  Windows: 5.8.3 with the PDF and OCR helpers.
+  Windows: 5.8.3 with the PDF helper, 5.8.5 with the OCR helper.
   Files: liblzma*.dll, liblzma*.dylib
 
 LZ4
   License: BSD-2-Clause
   Copyright (c) 2011-2020, Yann Collet
   Source: https://github.com/lz4/lz4
-  Windows: 1.10.0 with the OCR helper.
+  Windows: 1.11.1 with the OCR helper.
   Files: liblz4*.dll, liblz4*.dylib
 
 bzip2
@@ -681,21 +681,21 @@ Brotli
   License: MIT
   Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
   Source: https://github.com/google/brotli
-  Windows: 1.2.0 with the OCR helper (inferred from MSYS2 history).
+  Windows: 1.2.1 with the OCR helper.
   Files: libbrotli*.dll, libbrotli*.dylib
 
 libb2 (BLAKE2)
   License: CC0-1.0
   Written by the BLAKE2 authors and dedicated to the public domain
   Source: https://github.com/BLAKE2/libb2
-  Windows: 0.98.1 with the OCR helper (inferred from MSYS2 history).
+  Windows: 0.98.1 with the OCR helper.
   Files: libb2*.dll, libb2*.dylib
 
 libarchive
   License: BSD-2-Clause AND BSD-3-Clause
   Copyright (c) Tim Kientzle and the libarchive contributors; the full status is in the COPYING file below
   Source: https://github.com/libarchive/libarchive
-  Windows: 3.8.8 with the OCR helper. Some files are under the UC Regents BSD-3-Clause license, are in the public domain, or can be used under CC0-1.0, OpenSSL or Apache-2.0 terms; libarchive's COPYING file follows.
+  Windows: 3.8.11 with the OCR helper. Some files are under the UC Regents BSD-3-Clause license, are in the public domain, or can be used under CC0-1.0, OpenSSL or Apache-2.0 terms; libarchive's COPYING file follows.
   Files: libarchive*.dll, libarchive*.dylib
 
   libarchive-3.8.8-COPYING.txt:
@@ -770,28 +770,28 @@ curl (libcurl)
   License: curl
   Copyright (c) 1996 - 2026, Daniel Stenberg, <daniel@haxx.se>, and many contributors
   Source: https://curl.se/download/
-  Windows: 8.20.0 with the PDF helper, 8.21.0 with the OCR helper.
+  Windows: 8.20.0 with the PDF helper, 8.24.0 with the OCR helper.
   Files: libcurl*.dll, libcurl*.dylib
 
 nghttp2
   License: MIT
   Copyright (c) 2012, 2014, 2015, 2016 Tatsuhiro Tsujikawa; Copyright (c) 2012, 2014, 2015, 2016 nghttp2 contributors
   Source: https://github.com/nghttp2/nghttp2/releases
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nghttp2 1.71.0-1, linked by libcurl.
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by libcurl.
   Files: libnghttp2*.dll, libnghttp2*.dylib
 
 nghttp3
   License: MIT
   Copyright (c) 2019 nghttp3 contributors
   Source: https://github.com/ngtcp2/nghttp3/releases
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nghttp3 1.19.0-1, linked by libcurl.
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by libcurl.
   Files: libnghttp3*.dll, libnghttp3*.dylib
 
 ngtcp2
   License: MIT
   Copyright (c) 2016 ngtcp2 contributors
   Source: https://github.com/ngtcp2/ngtcp2/releases
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), ngtcp2 1.26.0-1, linked by libcurl.
+  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by libcurl.
   Files: libngtcp2*.dll, libngtcp2*.dylib
 
 libssh2
@@ -858,14 +858,14 @@ NSS (Network Security Services)
   License: MPL-2.0
   Copyright (c) the Mozilla Foundation and the NSS contributors
   Source: https://ftp.mozilla.org/pub/security/nss/releases/
-  macOS: linked by Homebrew's poppler for signature support. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nss 3.133-1, linked by poppler.
+  macOS: linked by Homebrew's poppler for signature support. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), linked by poppler.
   Files: libnss*.dylib, libsmime3.dylib, libssl3.dylib, libsoftokn3.dylib, libfreebl*.dylib, nss3.dll, nssutil3.dll, smime3.dll
 
 NSPR (Netscape Portable Runtime)
   License: MPL-2.0
   Copyright (c) the Mozilla Foundation and the NSPR contributors
   Source: https://archive.mozilla.org/pub/nspr/releases/
-  Required by NSS. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), nspr 4.40-1.
+  Required by NSS. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/).
   Files: libnspr4.dylib, libplc4.dylib, libplds4.dylib, libnspr4.dll, libplc4.dll, libplds4.dll
 
 GPGME
@@ -900,7 +900,7 @@ libpsl
   License: MIT
   Copyright (C) 2014-2024 Tim Rühsen
   Source: https://github.com/rockdaboot/libpsl
-  Windows: 0.21.5 with the OCR helper.
+  Windows: 0.23.3 with the OCR helper.
   Files: libpsl*.dll, libpsl*.dylib
 
 libidn2
@@ -914,14 +914,14 @@ GNU libunistring
   License: LGPL-3.0-or-later OR GPL-2.0-or-later
   Copyright (c) Free Software Foundation, Inc.
   Source: https://ftp.gnu.org/gnu/libunistring/
-  Windows: 1.4.2 with the OCR helper.
+  Windows: 1.5 with the OCR helper.
   Files: libunistring*.dll, libunistring*.dylib
 
 GNU libiconv
   License: LGPL-2.1-or-later
   Copyright (c) Free Software Foundation, Inc.
   Source: https://ftp.gnu.org/gnu/libiconv/
-  Windows: 1.18 with the PDF helper, 1.19 with the OCR helper.
+  Windows: 1.18 with the PDF helper, 1.19.1 with the OCR helper.
   Files: iconv.dll, charset.dll, libiconv*.dll, libcharset*.dll, libiconv*.dylib, libcharset*.dylib
 
 GNU gettext runtime (libintl)
@@ -935,14 +935,14 @@ libffi
   License: MIT
   Copyright (c) 1996-2026 Anthony Green, Red Hat, Inc and others.
   Source: https://github.com/libffi/libffi
-  Windows: 3.7.1 with the OCR helper.
+  Windows: 3.8.3 with the OCR helper.
   Files: libffi*.dll, libffi*.dylib
 
 PCRE2
   License: BSD-3-Clause WITH PCRE2-exception
   Copyright (c) 1997-2007 University of Cambridge; Copyright (c) 2007-2024 Philip Hazel; Copyright (c) 2009-2024 Zoltan Herczeg
   Source: https://github.com/PCRE2Project/pcre2
-  Windows: 10.47 with the OCR helper. PCRE2's LICENCE file follows.
+  Windows: 10.50 with the OCR helper. PCRE2's LICENCE file follows.
   Files: libpcre2*.dll, libpcre2*.dylib
 
   pcre2-10.47-LICENCE.md:
@@ -1056,28 +1056,28 @@ ICU
   License: Unicode-3.0
   Copyright (c) 2016-2025 Unicode, Inc.
   Source: https://github.com/unicode-org/icu
-  Windows: 78.3 with the OCR helper.
+  Windows: 79.1 with the OCR helper.
   Files: libicu*.dll, libicu*.dylib
 
 LLVM runtime libraries (libc++, OpenMP)
   License: Apache-2.0 WITH LLVM-exception
   Copyright (c) the LLVM Project contributors
-  Source: https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.5
-  Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), libc++ and llvm-openmp 23.1.5-1, the C++ and OpenMP runtimes of the Windows arm64 OCR engine and PDF rasterizer.
+  Source: https://github.com/llvm/llvm-project/releases
+  Windows x86_64: libc++ 23.1.8 with the OCR helper. Windows arm64: from the MSYS2 CLANGARM64 packages (https://repo.msys2.org/mingw/clangarm64/; sources at https://repo.msys2.org/mingw/sources/), the C++ and OpenMP runtimes of the Windows arm64 OCR engine and PDF rasterizer.
   Files: libc++*.dll, libomp*.dll, libunwind*.dll
 
 GCC runtime libraries (libgcc, libstdc++)
   License: GPL-3.0-or-later WITH GCC-exception-3.1
   Copyright (c) Free Software Foundation, Inc.
   Source: https://gcc.gnu.org/
-  Shipped as MinGW-w64 runtime libraries for the Windows OCR helper and the Microsoft Store build's qpdf helper. The OCR helper's copies come from Debian's gcc-mingw-w64 GCC 14 toolchain (source: https://packages.debian.org/source/gcc-mingw-w64); the qpdf copies come from MSYS2 GCC 16.2.0 (source: https://repo.msys2.org/mingw/sources/).
+  Shipped as MinGW-w64 runtime libraries with the Microsoft Store build's qpdf helper, from MSYS2 GCC 16.2.0 (source: https://repo.msys2.org/mingw/sources/).
   Files: libgcc_s*.dll, libstdc++*.dll, libstdc%2b%2b*.dll
 
 MinGW-w64 winpthreads
   License: MIT AND BSD-3-Clause
   Copyright (c) 2011 mingw-w64 project; Copyright (C) 2010 Lockless Inc.
   Source: https://github.com/mingw-w64/mingw-w64/tree/master/mingw-w64-libraries/winpthreads
-  Windows: the MSYS2 build shipped with the OCR helper. winpthreads' COPYING file follows.
+  Shipped with the Microsoft Store build's qpdf helper. winpthreads' COPYING file follows.
   Files: libwinpthread*.dll
 
   winpthreads-14.0.0-COPYING.txt:

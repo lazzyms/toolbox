@@ -1,5 +1,5 @@
 {
-  "engine": "Tesseract 5.5.3",
+  "engine": "Tesseract 5.5.6",
   "models": {
     "source": "https://github.com/tesseract-ocr/tessdata_fast",
     "commit": "87416418657359cb625c412a48b6e1d6d41c29bd",

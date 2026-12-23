@@ -6,7 +6,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, writeFileS
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fileSha256, readOcrPin, verifyCommittedEnglishData } from "./ocr-release.mjs";
+import { engineVersionWarning, fileSha256, readOcrPin, verifyCommittedEnglishData } from "./ocr-release.mjs";
 
 const appRoot = dirname(fileURLToPath(import.meta.url));
 const projectRoot = join(appRoot, "..");
@@ -60,3 +60,6 @@ const manifest = {
 };
 writeFileSync(join(resourceRoot, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Staged Tesseract OCR ${engineVersion} and ${english.version} English data for ${architecture} at ${resourceRoot}`);
+// GitHub shows a ::warning:: line on the run's summary page.
+const versionWarning = engineVersionWarning(engineVersion, pin);
+if (versionWarning) console.log(`::warning::${versionWarning}`);

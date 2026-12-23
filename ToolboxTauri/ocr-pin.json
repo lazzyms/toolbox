@@ -7,25 +7,391 @@
     "source": "https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0/eng.traineddata",
     "maxBytes": 52428800
   },
+  "windowsInstaller": {
+    "version": "5.5.6.20261219",
+    "url": "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.6/tesseract-ocr-w64-setup-5.5.6.20261219.exe",
+    "sha256": "094084a2c183be3b2d834ae5e15a942ebb85695ea164b1364e50d650c931d7e8"
+  },
   "windows": {
     "aarch64-pc-windows-msvc": {
       "msystem": "CLANGARM64",
       "packages": [
         {
           "name": "mingw-w64-clang-aarch64-tesseract-ocr",
-          "version": "5.5.4-1",
-          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-tesseract-ocr-5.5.4-1-any.pkg.tar.zst",
-          "sha256": "ef74919f7fe9c4d9d9d251bfec42f14a27f626ebd8d225c61f5b989fd0498408",
-          "executables": ["tesseract.exe"],
+          "version": "5.5.6-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-tesseract-ocr-5.5.6-1-any.pkg.tar.zst",
+          "sha256": "3e0f88b094f0e7f54532b5913deada3d304c31e6de12a67c792a1ced2c354aa2",
+          "executables": [
+            "tesseract.exe"
+          ],
           "destination": "ocr-engine"
         },
         {
           "name": "mingw-w64-clang-aarch64-poppler",
-          "version": "26.10.0-1",
-          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-poppler-26.10.0-1-any.pkg.tar.zst",
-          "sha256": "e3619c8e7b38ac6549edebe05c4d9c9a05bbbc07367cf4d41ac22197956ca879",
-          "executables": ["pdftoppm.exe", "pdftotext.exe"],
+          "version": "26.12.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-poppler-26.12.0-1-any.pkg.tar.zst",
+          "sha256": "455c04d1194496534d40b3db1b91eb80affcb89660811b4eb1f5a844dc49f580",
+          "executables": [
+            "pdftoppm.exe",
+            "pdftotext.exe"
+          ],
           "destination": "pdf-rasterizer"
+        }
+      ],
+      "libraries": [
+        {
+          "name": "mingw-w64-clang-aarch64-brotli",
+          "version": "1.2.1-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-brotli-1.2.1-2-any.pkg.tar.zst",
+          "sha256": "c79685fa6fd54c940bbcc4572e7ca230b616002849a84b8fc5325f5eb3e85b8e"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-bzip2",
+          "version": "1.0.8-4",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-bzip2-1.0.8-4-any.pkg.tar.zst",
+          "sha256": "0e684014d7ad49bffe845b33e5bd34944497bbfbed411fe485174b823379d664"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-ca-certificates",
+          "version": "20261123-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-ca-certificates-20261123-2-any.pkg.tar.zst",
+          "sha256": "a13701e8f3ce6e44d06d1117808aee5bcf8599bc5683d5813cb63c7240ca54a2"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-cairo",
+          "version": "1.18.6-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-cairo-1.18.6-2-any.pkg.tar.zst",
+          "sha256": "4f13aec1744dd5c19bb6549785811e36a1a57fea0527a41e6fc9240aeab34679"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-curl",
+          "version": "8.24.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-curl-8.24.0-1-any.pkg.tar.zst",
+          "sha256": "253beff4ef9aeaab97e7812cceb2fd3618d3d4fc146e3df2494d5352f8151a51"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-expat",
+          "version": "2.11.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-expat-2.11.0-1-any.pkg.tar.zst",
+          "sha256": "f920b4c2cfa5d87ecc54fd91cb0f1fca4f6f2f9e64b59afd656771e4ed5f8031"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-fontconfig",
+          "version": "2.18.4-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-fontconfig-2.18.4-1-any.pkg.tar.zst",
+          "sha256": "a681b4f85f426a490a5f87ea849a719bf239b39470808a82adcf5a147f4fadd6"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-freetype",
+          "version": "2.15.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-freetype-2.15.0-1-any.pkg.tar.zst",
+          "sha256": "59dd69f6c6fd708ee8cdda14ec49ca8586719dc82ab5d20785da06d3f7884658"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-gettext-runtime",
+          "version": "1.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+          "sha256": "b5364a7c78cc4b73273a4a28e07e3c6d9cc8ec0ce269527409d944ab1c8f5a70"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-giflib",
+          "version": "6.1.3-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-giflib-6.1.3-2-any.pkg.tar.zst",
+          "sha256": "5c0bb3a3dc23117490f44c151ee7f3f07cd6e9faebf1365c6ca7129004e86a13"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-glib2",
+          "version": "2.90.3-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-glib2-2.90.3-1-any.pkg.tar.zst",
+          "sha256": "ab39a7dc8ec64f611bf9abf39042142b976b40366ebb813eae291708b80087db"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-gmp",
+          "version": "6.3.0-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-gmp-6.3.0-3-any.pkg.tar.zst",
+          "sha256": "f3086084c522c4382cb3ac563143b49180474e3b1e8c03e37d2722376c1f32ff"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-gnutls",
+          "version": "3.8.14-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-gnutls-3.8.14-3-any.pkg.tar.zst",
+          "sha256": "b6712807e687fd440ab54fda87a9b7e4b095f0385dc992bb8df0812701ba23e9"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-graphite2",
+          "version": "1.3.15-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-graphite2-1.3.15-1-any.pkg.tar.zst",
+          "sha256": "28490fe4773d50cde27bd5ce5186cb78620afdbdb9665bab01ca89fbd039aaa9"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-harfbuzz",
+          "version": "15.2.0-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-harfbuzz-15.2.0-2-any.pkg.tar.zst",
+          "sha256": "e8cba507810f0b620f4302083a9e177b357b5a342f693e8f1ffd525ec50d6387"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-icu",
+          "version": "79.1-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-icu-79.1-1-any.pkg.tar.zst",
+          "sha256": "c950c730c8188678a71f9759afa02d1339cc4dd14d563d421c796e59d9c24f3d"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-jbigkit",
+          "version": "2.2-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-jbigkit-2.2-1-any.pkg.tar.zst",
+          "sha256": "bb3ca523eebff2eeb4d3347227d833963446eab659649054498593f656a5d37d"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-lcms2",
+          "version": "2.20-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-lcms2-2.20-1-any.pkg.tar.zst",
+          "sha256": "55a62d89a14a230b544fc6e5f0a9af3f6b159ac704dc895292ef1eb9a4601d1d"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-leancrypto",
+          "version": "1.9.1-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-leancrypto-1.9.1-1-any.pkg.tar.zst",
+          "sha256": "58372197605d8f37c1f1a098e57baf81ef0658acd630be3867248231431e14a9"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-leptonica",
+          "version": "1.87.0-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-leptonica-1.87.0-2-any.pkg.tar.zst",
+          "sha256": "0f90772e9311269ca15f0211262a09c817c8cd47e0a55b9a7b9de7ecffb1e408"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-lerc",
+          "version": "4.3.1-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-lerc-4.3.1-1-any.pkg.tar.zst",
+          "sha256": "7d70ad049ff842a41928f22f28fa1bdbc16d8e1e7e4cb357bf33c17be248b2b3"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libarchive",
+          "version": "3.8.11-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libarchive-3.8.11-3-any.pkg.tar.zst",
+          "sha256": "8f2db5f7ab50f0e2bfd4fd186e255939e0ad09cb9d5eb8a038eb9bb1ddf8f76a"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libb2",
+          "version": "0.98.1-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libb2-0.98.1-3-any.pkg.tar.zst",
+          "sha256": "8e2f1a6a3d8a53d1b6fdcb2d9df090c3c162aa1f36084b4f023d4315c52ea545"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libc++-runtime",
+          "version": "23.1.8-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libc++-runtime-23.1.8-1-any.pkg.tar.zst",
+          "sha256": "93dea03dc2b424653b34462dea5039a5de011947cdf51fc51140aa9353f5cc5a"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libdeflate",
+          "version": "1.27-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libdeflate-1.27-1-any.pkg.tar.zst",
+          "sha256": "35fb0d1a71c33190cdc49ef8e2d061573b360943881dbd2e3c9618a05a521732"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libffi",
+          "version": "3.8.3-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libffi-3.8.3-1-any.pkg.tar.zst",
+          "sha256": "4bb625dee2d6eda22d95caaa3da3fe1c751438d1907625d27f4d6d948b60aa0a"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libiconv",
+          "version": "1.19.1-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libiconv-1.19.1-1-any.pkg.tar.zst",
+          "sha256": "71091b7681d3e94820422793a8c23b612d52b1a858615d95acbb389cd3dd7206"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libidn2",
+          "version": "2.3.8-5",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libidn2-2.3.8-5-any.pkg.tar.zst",
+          "sha256": "e6303b7156941254669f237060c90651253b66d0b5ca83bf90a6bd56ffcee2ce"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libjpeg-turbo",
+          "version": "3.2.2-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libjpeg-turbo-3.2.2-1-any.pkg.tar.zst",
+          "sha256": "dd0dbede17f95c9ea2053361f3be935e16f6bead967a4526211e9b891ebd4cd5"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libpng",
+          "version": "1.6.59-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libpng-1.6.59-2-any.pkg.tar.zst",
+          "sha256": "26ff96c6f1878b7393fa6de82b1ea7a4b9d57e355b1906e60d7cbc68b4cb918b"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libpsl",
+          "version": "0.23.3-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libpsl-0.23.3-1-any.pkg.tar.zst",
+          "sha256": "7b50cb6ad940a7c302454a0cdbbf43758465e212f3aee2eef5e8bee3e4e715dc"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libssh2",
+          "version": "1.11.1-4",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libssh2-1.11.1-4-any.pkg.tar.zst",
+          "sha256": "7e1612cfc18bea449cd63f385533cf324839cc2042714515b3d6cc8e0d1b8c3c"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libtasn1",
+          "version": "4.21.0-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libtasn1-4.21.0-2-any.pkg.tar.zst",
+          "sha256": "d6141abe38237ef1c0cbed0633a78f40cc29976c97b9c9d239e7f8af8a6d4455"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libtiff",
+          "version": "4.7.2-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libtiff-4.7.2-2-any.pkg.tar.zst",
+          "sha256": "8abf454be55c847ae40c9943cd0858dd4e0d301da7a02e39ed94dc882b74bdbd"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libunistring",
+          "version": "1.5-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libunistring-1.5-1-any.pkg.tar.zst",
+          "sha256": "d6baddb5f46f20799d13746b43aaebba53cd36fb817fd24bc459635b1b0eea21"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libunwind",
+          "version": "23.1.8-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libunwind-23.1.8-1-any.pkg.tar.zst",
+          "sha256": "7ba9990ba962d3541c612bb9bbadabe6a50b6cdb127a3b6a25d632ec62e3d806"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libwebp",
+          "version": "1.6.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libwebp-1.6.0-1-any.pkg.tar.zst",
+          "sha256": "f3be91d8a5c290828c69ad867216229b85c2aafc489807abe9a6bda7f7ffd1cb"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-libwinpthread",
+          "version": "14.0.0.r777.g38da246f8-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-libwinpthread-14.0.0.r777.g38da246f8-2-any.pkg.tar.zst",
+          "sha256": "97423652ed3f440931d49694c921672a1738deaeb27c14a534c2bef34941b464"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-llvm-openmp",
+          "version": "23.1.8-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-llvm-openmp-23.1.8-1-any.pkg.tar.zst",
+          "sha256": "d43ecfd28ab0d21205415db2eaa66d48be29bbba24bc7026a041e7a0aa2a8d5f"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-lz4",
+          "version": "1.11.1-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-lz4-1.11.1-3-any.pkg.tar.zst",
+          "sha256": "2de8f48d38dd3fcb8bd89ce3f585a18ef464277a5db899142184202f1320488f"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-lzo2",
+          "version": "2.10-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-lzo2-2.10-3-any.pkg.tar.zst",
+          "sha256": "7ed03c3f1f0ded7f5de470a339f11ed2b69aa9979e3ff05c09480b6d4f4d281f"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-nettle",
+          "version": "4.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-nettle-4.0-1-any.pkg.tar.zst",
+          "sha256": "247ec52f1db2d5f2a937cfe1165c6e10657555d0d65f3946a8a97d189f155370"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-nghttp2",
+          "version": "1.71.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-nghttp2-1.71.0-1-any.pkg.tar.zst",
+          "sha256": "21fba5353061b39e35de6236dff1971c20da8f0019d2b7c55d25b49069b746f7"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-nghttp3",
+          "version": "1.19.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-nghttp3-1.19.0-1-any.pkg.tar.zst",
+          "sha256": "7cda18619bae267020cceb9dbbddbcc95cf4832c517a51ebdc0dc283087e7dc5"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-ngtcp2",
+          "version": "1.26.0-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-ngtcp2-1.26.0-3-any.pkg.tar.zst",
+          "sha256": "29384f8d85e3337baa6f02773d692f07710b64aae46ea2c5c584a1c9439be8f2"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-nspr",
+          "version": "4.41-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-nspr-4.41-1-any.pkg.tar.zst",
+          "sha256": "3c5f07000e96c415f6faa5ad38ca848639e57e0fb9141563bfd96b9ac1c2a4d2"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-nss",
+          "version": "3.135-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-nss-3.135-1-any.pkg.tar.zst",
+          "sha256": "dbbdb0c6e5f3504c4cc8c65517cbc2914405a442d06a40e196026b8037653339"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-openjpeg2",
+          "version": "2.5.4-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-openjpeg2-2.5.4-2-any.pkg.tar.zst",
+          "sha256": "b0a754d1fa8df785741f012259e4044d17de13791e7d2224f1fd79ecb6f78842"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-openssl",
+          "version": "4.1.1-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-openssl-4.1.1-3-any.pkg.tar.zst",
+          "sha256": "056c745a05e2fbe5d7148de165a33bdeb23440c6e5cd32d6036d3be3b83fb560"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-p11-kit",
+          "version": "0.26.6-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-p11-kit-0.26.6-1-any.pkg.tar.zst",
+          "sha256": "8b94890c621468768c2fcf0eade1efbbc1d64f2d87c365d1db7565efe5de2ca3"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-pcre2",
+          "version": "10.50-2",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-pcre2-10.50-2-any.pkg.tar.zst",
+          "sha256": "e046146ca60a5ad702ec2954f531bec44e3263337b1fc76fef8fd6ffbe0d7a39"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-pixman",
+          "version": "0.46.4-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-pixman-0.46.4-3-any.pkg.tar.zst",
+          "sha256": "c9bf9c5ab01e23a3bf775703be86fc70142431433ce286b06b50956a2b1af9b8"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-poppler-data",
+          "version": "0.4.12-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-poppler-data-0.4.12-1-any.pkg.tar.zst",
+          "sha256": "edfc4431d43b18efcf8a2a0303c6373217e92d64cc2a27f598795a4de147afa1"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-sqlite",
+          "version": "3.55.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-sqlite-3.55.0-1-any.pkg.tar.zst",
+          "sha256": "52bdaacad6b4142934893b1d63dfdf5c216e656a73fba4a969c50587a2ce3875"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-tcl",
+          "version": "8.6.18-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-tcl-8.6.18-1-any.pkg.tar.zst",
+          "sha256": "0b0115a42fc2624c993f6f217e1430e9990155671e37b71e58bf5320924d43d1"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-wineditline",
+          "version": "2.208-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-wineditline-2.208-1-any.pkg.tar.zst",
+          "sha256": "5c3716e113766072758855f9a2f74f18165dce036e949e8a0e04c2766125fa5a"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-xz",
+          "version": "5.8.5-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-xz-5.8.5-1-any.pkg.tar.zst",
+          "sha256": "7cde7858b75f479d4aab9d0134456d9f308f72841e3ae01717ab43370afed9f5"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-zlib",
+          "version": "1.4-3",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-zlib-1.4-3-any.pkg.tar.zst",
+          "sha256": "8f4ec871cfa7d479916c66345fc661600ddace5d69933b615520b2b13e26bd25"
+        },
+        {
+          "name": "mingw-w64-clang-aarch64-zstd",
+          "version": "1.6.0-1",
+          "url": "https://repo.msys2.org/mingw/clangarm64/mingw-w64-clang-aarch64-zstd-1.6.0-1-any.pkg.tar.zst",
+          "sha256": "ea0dca3f10de809a7823f23a2ab1b0528dff531f8747558104584761c05952ef"
         }
       ]
     }
