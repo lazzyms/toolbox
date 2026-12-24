@@ -19,8 +19,9 @@ npm run build
 npm run tauri build
 ```
 
-`npm run test:all` is the whole suite. The pre-commit hook runs it, and CI runs
-no tests: the workflows only build the app.
+`npm run test:all` is the whole suite, and only the pre-commit hook runs it.
+CI runs two small checks on pull requests (`pr-checks.yml`) and, on release, the
+tests of the built OCR and conversion artifacts.
 
 Native tests can be run with:
 
