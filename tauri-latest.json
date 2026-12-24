@@ -1,18 +1,18 @@
 {
-  "version": "1.0.30",
-  "notes": "Toolbox Tauri 1.0.30",
+  "version": "1.0.31",
+  "notes": "Toolbox Tauri 1.0.31",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/lazzyms/toolbox/releases/download/tauri-v1.0.30/Toolbox-macos-aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSd0pycGp0WUpVdGkwVWFoZVM0MGNnSzMybk9GR24vemRDVTIyeGRZTmloZ0JjS1orVGdtc09KbGYxYy94blRzUjFoblp1RG1ram1pU3lPZW1CRVd0VGZMdFhaaVh5RmdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NjExMTk0CWZpbGU6VG9vbGJveC5hcHAudGFyLmd6Ck5WdndjY2dTWXJnUEJsUmZrOS9OK1Y4VVQvZVE3cE54M09lZ2VaakwvclpqQ3dFYVpTbndKaVNZeWx2YkRROHh0M1NVTnJyb1R1WlpyamhIaXRCRkN3PT0K"
+      "url": "https://github.com/lazzyms/toolbox/releases/download/tauri-v1.0.31/Toolbox-macos-aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSd0pycGp0WUpVdG9wMjh5d0JBNzBZYW1YNnZnTStBTHdibzRwZDJIS3ppK092S2RpRjhVdCtZdm1OV2VQTVZZSTZMZGdQWjZuaVJPOVZ4YVg5MzFHajRUekxjNS9tcGdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE3NDg2CWZpbGU6VG9vbGJveC5hcHAudGFyLmd6CmZ5U2hwVk1jZ1l4UERhK1lJZEdVKzZCbzhBb3BmVjJXT3M1MkpCbEhucFBTSjZ1ZUlheGFSTHY3ZWRZMGRZUG04cnl5ejVWWG9JaGUyQUQzL1UvVkNnPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/lazzyms/toolbox/releases/download/tauri-v1.0.30/Toolbox-windows-x86_64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSd0pycGp0WUpVdHBiNFllZk1mQUVlckpjQlJ6RENNTFdTNUJzWkZ1cDhvRzhGK0kzcEZYdFhTT1gvWEFLaFdNTWpiNWt2WU5vN1dEbUlkMGJhcXQ4S0FOVkt0MHhPUXdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NjExMTk1CWZpbGU6VG9vbGJveF8xLjAuMzBfeDY0LXNldHVwLmV4ZQozOC9EN2djTjd4V3Q5OGprNzdiMFJYWitUMlFqbW5nT1BsVHhtSFQ5cGt2dDQ4dFZlUms4cE11TEJrcS9kb3JrODVoQzY2YkYwUm0vNFhnQjM3ZklDUT09Cg=="
+      "url": "https://github.com/lazzyms/toolbox/releases/download/tauri-v1.0.31/Toolbox-windows-x86_64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSd0pycGp0WUpVdGdqWThQQzZUZlgxK1ByUjdwZnNLWFhSSGZBVlJ6TXlGNGdWN3QwdlJnSDRGT2hwY3FtaGVQMmhBUXRhd0xXNTdUSGdZaUdJaW5MbWF5RTRhVGNXVEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE2OTc2CWZpbGU6VG9vbGJveF8xLjAuMzFfeDY0LXNldHVwLmV4ZQp4MFNaa0FSWjF1clFBWTJKQ2NEUTZaYkNlVnFpTm1mcHFuSFRoK0lmYjlKK2QzTERkdDNIQTFyM1pqR3VlRFpPN3VqdnBHcEk0cTEzMHNTWHozNC9DQT09Cg=="
     },
     "windows-aarch64": {
-      "url": "https://github.com/lazzyms/toolbox/releases/download/tauri-v1.0.30/Toolbox-windows-arm64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSd0pycGp0WUpVdHA0Njc0VVg3MTE1aGhiQUdJaENLcEd0M1JOeUJmR2JGTnI1UDdQUTluM04xOXNPdEdEbTRIUDNuS05rSmdTNkRyRzM0ZVVEZ1pjY2J1WmN2eUE2UWc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NjE0MDk3CWZpbGU6VG9vbGJveF8xLjAuMzBfYXJtNjQtc2V0dXAuZXhlCnpZLzljNGFya2J6VVVIUElVNnN0MU1OQWg4OWxkeVhZaTJKUjB0cm9GajdCN1hOUEpia0M3OFhjaVUwVElUV0NNWWRjUElxMThzZ0sxVVdlRDMvbURBPT0K"
+      "url": "https://github.com/lazzyms/toolbox/releases/download/tauri-v1.0.31/Toolbox-windows-arm64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSd0pycGp0WUpVdHB4K1RVSjAzTDZTMkgxNmJLMGs0YXhVWWhDSHRKaGtVNkJ0ZVMrN0tNSnVUS0NRTVNFUUpsOWJ3UStRWFBpN2pldlBMSlRnZWQzSUV3a2swcDhyQVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE3MzA4CWZpbGU6VG9vbGJveF8xLjAuMzFfYXJtNjQtc2V0dXAuZXhlCmdtOXFQMS9SaVdtVkQzejdQWVJCU05aUjRKWFQ4QU8zU2c1cGtaM2JIcjdSaUEwRFc0bVNaZXphTHEwME9wRmRWcFlsNEl5bURxL1RMR2JzSnFNNUJBPT0K"
     }
   }
 }
